@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose what the model predicts</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Choose what the model predicts</h1>
+    <p>By the end, you’ll be able to write down one training example, identify what the app needs at prediction time, and decide whether the answer is an estimate for today or a forecast for later.</p>
+    <p><a href="0001-from-notebook-to-fastapi.html">Previous lesson on exporting the notebook model</a></p>
+  </header>
+
+  <section aria-labelledby="timeline">
+    <h2 id="timeline">Put one player on a timeline</h2>
+    <p>These dates and numbers are illustrative. A <strong>snapshot</strong> is what was known about the player on a specific date. A <strong>feature</strong> is one model input. The <strong>target</strong> is the answer from historical data that we train the model to predict.</p>
+    <div class="flow">
+      <div class="node"><strong>December 2024</strong><small>1,000 minutes in the prior six months<br>Published value €12M</small></div>
+      <span>→</span>
+      <div class="node"><strong>December 2025</strong><small>1,400 minutes in the prior six months<br>Published value €18M</small></div>
+      <span>→</span>
+      <div class="node"><strong>June 2026</strong><small>Published value €20M<br>Known after the December forecast</small></div>
+    </div>
+
+    <table>
+      <thead><tr><th scope="col">Question</th><th scope="col">Features</th><th scope="col">Target</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">What is the player worth in December 2025?</th><td>Performance up to December 2025, optionally with position, age, and league.</td><td>The December 2025 published value. Keep that value out of the features for this estimate.</td></tr>
+        <tr><th scope="row">What might the player be worth in June 2026?</th><td>Performance up to December 2025. Compare versions with and without the December €18M and earlier valuation history.</td><td>The June 2026 published value. The gap between the dates is the <em>forecast horizon</em>.</td></tr>
+      </tbody>
+    </table>
+    <p>Use many snapshots across many players. To teach the model about changes, give each snapshot features such as recent minutes, minutes in the preceding comparable window, and the difference. Two dated examples alone cannot show that better performance caused the price to change. Here the target is a published market valuation, which is distinct from a fee paid in a transfer. <a href="https://scikit-learn.org/stable/auto_examples/applications/plot_time_series_lagged_features.html">scikit-learn on features from past observations</a></p>
+  </section>
+
+  <section aria-labelledby="horizons">
+    <h2 id="horizons">Pick forecast horizons you can test</h2>
+    <p>The notebook already uses past performance windows and valuation history. It tests a roughly six-month horizon, counted from each player’s input date. A six-month model trained earlier can forecast June 2027 if it receives compatible December 2026 inputs available at prediction time. If your latest data is November 2026, June 2027 is roughly seven months away. Predicting at seven months requires a model trained and evaluated for that gap.</p>
+    <p>Start with one horizon, such as three months, then test six and twelve. You can train one model per horizon, or train a single model with the horizon as an explicit input and examples across the supported range. Pick one consistent rule for the target when a provider does not publish a valuation on the exact date. Score each horizon on later data, using only features and training labels available at each historical cutoff. Refit periodically as new examples with known outcomes arrive and monitor performance on recent data. <a href="https://otexts.com/fpp3/toolbox.html#time-series-cross-validation">Time-series cross-validation</a></p>
+    <div class="callout"><p><strong>Your first experiment.</strong> On the same historical examples, compare a three-month performance-based forecast, the same forecast with the latest known valuation, and a baseline that carries that valuation forward. Compare their mean absolute error in euros on later dates. Keep names for search and display and use stable IDs to join records.</p></div>
+  </section>
+
+  <section aria-labelledby="architecture">
+    <h2 id="architecture">Use Supabase with FastAPI</h2>
+    <div class="flow">
+      <div class="node"><strong>Vanilla TypeScript</strong><small>Sign in with Supabase Auth. Send an access token and the selected player ID or entered stats to FastAPI.</small></div>
+      <span>⇄ HTTPS</span>
+      <div class="node"><strong>FastAPI</strong><small>Verify the access token, prepare features, run Python inference, and return the estimate.</small></div>
+      <span>⇄ Data</span>
+      <div>
+        <div class="node"><strong>Football data provider</strong><small>Supply dated stats and any valuation inputs the model requires.</small></div>
+        <div class="node"><strong>Supabase Postgres</strong><small>Store collections, memberships, and saved prediction details.</small></div>
+      </div>
+    </div>
+    <p>Supabase Auth issues the access token after sign-in. The browser sends it as <code>Authorization: Bearer …</code>. FastAPI verifies the token for your project and uses its verified user ID for protected prediction routes. For private collection data, use owner-based row-level security and query Supabase in the signed-in user’s context. Keep privileged keys server-side. <a href="https://supabase.com/docs/guides/auth/jwts">Supabase token verification</a> · <a href="https://supabase.com/docs/guides/database/postgres/row-level-security">Supabase row-level security</a></p>
+    <p>You can start with manual stats, then fetch structured stats on demand from a provider. Either way, FastAPI must construct inputs with the same definitions, units, and time windows used during training. On-demand fetching removes the need for a complete player-feature database in the live app if the provider can supply the required data. You still need historical data for training and evaluation. Save the input dates, data source, forecast horizon, and model version with each saved estimate so users know what produced it.</p>
+  </section>
+
+  <section aria-labelledby="practice">
+    <h2 id="practice">Check your understanding</h2>
+    <p>Using the timeline above, can the €18M valuation be an input when the target is June 2026?</p>
+    <details><summary>Reveal answer</summary><p>Yes, if it had already been published by the December cutoff. For a December estimate targeting that same €18M, using it as an input gives the model the answer.</p></details>
+    <p>If you change the app from a three-month forecast to a twelve-month forecast, what must change in the training rows?</p>
+    <details><summary>Reveal answer</summary><p>Each target must come from around twelve months after its input date. Then evaluate the twelve-month errors on later dates.</p></details>
+  </section>
+
+  <footer>
+    <p>Ask me to walk through one notebook row if you want to see exactly how a date, performance window, and published value become an input and a target.</p>
+    <p><a href="../reference/web-app-architecture.html">Browse the original web app architecture reference</a></p>
+  </footer>
+</main>
+</body>
+</html>

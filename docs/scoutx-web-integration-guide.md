@@ -1,0 +1,125 @@
+# ScoutX web integration guide
+
+Use **vanilla TypeScript, HTML, and CSS with Vite** for the browser, **FastAPI** for the Python backend, and **SQLite with SQLModel** for the first version. FastAPI can run your existing scikit-learn model in the same process that handles accounts and collections. Start by reproducing one notebook prediction in a fresh Python process. Then build the web flow around it.
+
+**Read and practice for 10 minutes.** You can stop when you can explain how a player name becomes a dated forecast, where the model lives, and why one user’s collection can only contain their own predictions.
+
+## What happens when someone searches for a player?
+
+Imagine a signed-in user types “Daley Blind,” selects the matching player, and saves the forecast to “Shortlist.” A **snapshot** is a dated row of player information. A **feature** is one input value from that row, such as age, a recorded market value, or goals over a recent window. The player name finds the row. The model uses its features to estimate the player’s market value in euros roughly six months **after the snapshot date**.
+
+```mermaid
+sequenceDiagram
+    participant UI as Browser (TypeScript)
+    participant API as FastAPI
+    participant DB as SQLite
+    participant ML as Loaded Python model
+    UI->>API: POST /api/auth/login with email and password
+    API->>DB: Look up account and store a session after verification
+    API-->>UI: Set session cookie
+    UI->>API: GET /api/players?q=Daley%20Blind
+    API->>DB: Find matching players with snapshot data
+    API-->>UI: Return player IDs and display details
+    UI->>API: POST /api/predictions with selected player_id
+    API->>DB: Verify session and read latest usable snapshot
+    API->>ML: Prepare one feature row and call predict()
+    ML-->>API: Return estimated market value in EUR
+    API->>DB: Store prediction with the signed-in user's ID
+    API-->>UI: Return prediction ID, estimate and dates
+    UI->>API: POST /api/collections/7/items with prediction_id
+    API->>DB: Check ownership of both records and save the link
+    API-->>UI: Confirm the prediction was saved
+```
+
+## What do I take from the notebook?
+
+| Take this | What FastAPI uses it for |
+| --- | --- |
+| **The fitted `final_model`** | It contains the selected model, the fitted preprocessing pipeline, and the conversion from the model’s log-scale output back to euros. The notebook’s saved run selected **Lasso**. |
+| **The ordered input columns and the monetary conversion** | The notebook applies `log1p` after numeric coercion and clipping at zero to `snapshot_value_eur`, `previous_market_value`, and `last_transfer_fee` **before** calling the model. Your server must do it once, too. The fitted pipeline already handles imputation, scaling, categorical encoding, and the target conversion. |
+| **A player catalog and dated feature rows** | Import `player_id` and `name` from the original `players.csv` for name-to-ID lookup. The filtered `players_top5.csv` omits names. For a first demo, import feature rows from `phase4_features_clean.csv`, selecting a usable snapshot per player. Keep `player_id` and `snapshot_date` for lookup and display. Pass only the model’s input columns to `predict()`. [Player CSV filtering](scoutx1.ipynb#L6067) |
+
+The attached notebook reads `phase4_features_clean.csv` from Colab. Its save block writes comparison CSVs. To recreate the fitted model, open the notebook in Colab with access to that feature CSV and rerun the Phase 5 training cell. If the original Colab session still has `final_model` in memory, export it directly. The input CSVs and fitted artifact are absent from the workspace, so this guide uses the notebook’s code and recorded output as evidence. [Phase 5 training code](scoutx1.ipynb#L9444) · [Final fit](scoutx1.ipynb#L9696) · [Current export block](scoutx1.ipynb#L9739)
+
+Add the following cell after Phase 5. Then download `scoutx-model.joblib` from Colab.
+
+```python
+import joblib
+
+joblib.dump(
+    {
+        "model": final_model,
+        "feature_columns": X_train_val.columns.tolist(),
+        "money_features": money_features,
+        "model_version": "scoutx-v1",
+    },
+    "scoutx-model.joblib",
+)
+```
+
+Put the artifact in a backend-only directory and call `joblib.load()` once per FastAPI process using the app’s `lifespan` startup hook. Load the artifact your team exported and match the training environment’s Python and library versions. The prediction route reads a raw snapshot from the database and calls a Python function like this one. [Model persistence](https://scikit-learn.org/stable/model_persistence.html) · [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/) · [Notebook’s input conversion](scoutx1.ipynb#L9508) · [Notebook’s prediction call](scoutx1.ipynb#L9704)
+
+```python
+import numpy as np
+import pandas as pd
+
+def predict_eur(bundle, raw_features):
+    # Each requested column must exist. Its value may be missing where expected.
+    row = {
+        column: np.nan if raw_features[column] is None else raw_features[column]
+        for column in bundle["feature_columns"]
+    }
+    frame = pd.DataFrame([row])
+    for column in bundle["money_features"]:
+        values = pd.to_numeric(frame[column], errors="coerce")
+        frame[column] = np.log1p(values.clip(lower=0))
+
+    estimate = bundle["model"].predict(frame)[0]
+    return float(np.maximum(estimate, 0))
+```
+
+Preserve numeric and categorical types when importing snapshots. To check the integration, feed this function the original feature values for a row from the notebook’s test set. Compare the result with the notebook’s `predictions` value for that row before rounding.
+
+**What date should the app show?** For the demo, display “Forecast about six months after [snapshot date]” even if the snapshot is historical. The cleaned feature CSV came from pairs with a known later valuation. A fresh snapshot can have no later valuation yet. To make fresh forecasts, reuse the notebook’s feature calculations with updated player, valuation, appearance, lineup, and transfer data available as of the snapshot. Generate feature rows independently of target pairing. Show a clear unavailable message for players without a usable row. The notebook’s recorded test mean absolute error was about **€1.81M**, versus **€1.86M** for carrying forward the snapshot value. Label the result as an estimate. [Feature construction](scoutx1.ipynb#L7445) · [Recorded test results](scoutx1.ipynb#L10012)
+
+## Why do I need a database?
+
+The model can calculate an estimate in memory. The app needs a database so accounts and saved collections survive a server restart and show up when the user signs in on another device. SQLite gives you one database file for a local or small single-server version. Use a persistent disk when hosting it. Move to PostgreSQL if you need multiple application instances sharing the same database or expect sustained concurrent writes. [FastAPI relational database tutorial](https://fastapi.tiangolo.com/tutorial/sql-databases/) · [When to use SQLite](https://www.sqlite.org/whentouse.html)
+
+| Table | What it stores |
+| --- | --- |
+| `users`, `sessions` | Unique login email, password hash, and expiring sessions linked to a user. |
+| `players`, `player_snapshots` | Player ID and display details, plus dated feature rows linked by `player_id`. |
+| `predictions` | Prediction ID, owner, player, snapshot date, approximate forecast date, estimated EUR value, model version, and creation time. Storing the result preserves what the user saw when data or models change. |
+| `collections`, `collection_items` | User-owned collection names and links to saved predictions. Give `(collection_id, prediction_id)` a unique constraint so repeated saves produce one item. Deleting a collection removes its links while a prediction saved elsewhere stays available there. |
+
+On registration, store an Argon2id password hash. On login, verify it and issue an expiring server-side session carried by an `HttpOnly`, `Secure` cookie with `SameSite=Lax` in production over HTTPS. Use CSRF protection for cookie-authenticated writes and invalidate the session at logout. Every protected FastAPI route gets the user ID from the session. When saving to a collection, verify that **both** the collection and the prediction belong to that user. [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+
+## How do the browser and FastAPI talk?
+
+A **route** is an HTTP method and path handled by a Python function. Your TypeScript code sends requests with `fetch()` and receives JSON. In development, use Vite’s `vanilla-ts` template and proxy `/api` to FastAPI on `http://127.0.0.1:8000`. In production, serve Vite’s `dist` output and `/api` from the same origin, meaning the same protocol, hostname, and port. The frontend can use relative `/api/...` URLs in both environments. [Vite setup](https://vite.dev/guide/) · [Vite dev proxy](https://vite.dev/config/server-options.html#server-proxy) · [FastAPI routes and interactive docs](https://fastapi.tiangolo.com/tutorial/first-steps/)
+
+| Screen or action | API request |
+| --- | --- |
+| Sign up, sign in, sign out | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` |
+| Search by name and pick a player | `GET /api/players?q=...` returns IDs and display details. Show all matches when a name is shared. |
+| Generate a forecast | `POST /api/predictions` takes `{ "player_id": 123 }`. It returns a prediction ID, an amount in EUR, the snapshot date, and the approximate forecast date. |
+| Create, read, rename, and delete collections | `POST /api/collections`, `GET /api/collections`, `GET /api/collections/{id}`, `PATCH /api/collections/{id}`, `DELETE /api/collections/{id}` |
+| Add or remove a saved forecast | `POST /api/collections/{id}/items` takes `{ "prediction_id": 42 }`. `DELETE /api/collections/{id}/items/{prediction_id}` removes the link. |
+
+Use Pydantic models to validate the JSON the browser sends. FastAPI can show and test the API in `/docs` while you build the frontend. Use `401` when a protected route has no valid session and `404` for a collection or prediction outside the signed-in user’s records. [Pydantic validation](https://pydantic.dev/docs/validation/latest/get-started/) · [FastAPI interactive docs](https://fastapi.tiangolo.com/tutorial/first-steps/#interactive-api-docs)
+
+## What should I build first?
+
+1. **Export and compare one prediction.** Get `phase4_features_clean.csv` and the original `players.csv` from Colab or your project data. Export `final_model` and verify one known row in fresh Python against the notebook.
+2. **Build one complete prediction flow.** Add the SQLite tables, register/login, player search, and protected prediction route. Try the API in `/docs`, then connect a plain HTML search form using TypeScript. Check that a recognized player shows an estimate and its snapshot date, and a signed-out user receives `401`.
+3. **Add collections.** Create, list, open, rename, and delete a collection. Save the same prediction twice and check that it appears once. Sign in as a second user and verify that the first user’s collections and predictions are unavailable. Restart the API and confirm the saved forecast still appears for its owner.
+
+**Practice.** The latest feature row for a player is dated June 1. A user clicks Predict in November and saves the result. What period does the estimate describe, and what should happen when the model is updated next week?
+
+<details>
+<summary>Suggested answer</summary>
+
+The forecast is for around December 1, roughly six months after the June snapshot. The saved item continues to show the original amount, dates, and model version. A new prediction can use a newer snapshot and model.
+
+</details>

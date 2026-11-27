@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>From notebook to FastAPI</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>From notebook to FastAPI</h1>
+    <p>Your first milestone is to take one player snapshot, reproduce its notebook prediction, and return it as JSON. Then the browser, sign-in, and saved collections have a working prediction to build on.</p>
+    <p><a href="../reference/web-app-architecture.html">Open the stack and API reference</a></p>
+  </header>
+
+  <section aria-labelledby="flow">
+    <h2 id="flow">Follow one prediction</h2>
+    <div class="flow">
+      <div class="node"><strong>Browser</strong><small>Type a name and pick a match.</small></div>
+      <span>⇄ HTTP / JSON</span>
+      <div class="node"><strong>FastAPI</strong><small>Check the session, find a feature row, run the prediction, return EUR.</small></div>
+      <span>⇄ Python / SQL</span>
+      <div>
+        <div class="node"><strong>scikit-learn</strong><small>Predict from one row with 40 features.</small></div>
+        <div class="node"><strong>SQLite</strong><small>Store accounts and collections. Look up players and dated feature rows.</small></div>
+      </div>
+    </div>
+    <p>A name search returns candidates with stable <code>player_id</code> values. Show a club or birth year to help distinguish players with the same name. The prediction request sends the selected ID, and FastAPI chooses the latest available eligible snapshot for that player.</p>
+  </section>
+
+  <section aria-labelledby="take">
+    <h2 id="take">What to take from your notebook</h2>
+    <p>The Phase 5 cell in <a href="../scoutx1.ipynb">scoutx1.ipynb</a> picked <strong>Lasso with alpha 0.01</strong> by validation MAE, then fitted <code>final_model</code> on train plus validation. The stored test results show about €1.81M mean absolute error, compared with €1.86M for carrying forward the snapshot value. The notebook saved metric CSVs. Export the fitted object itself from Colab.</p>
+    <ol>
+      <li><strong>Fitted model.</strong> Save the entire <code>final_model</code>. It contains the fitted preprocessing pipeline and reverses the log transform on its prediction, yielding euros.</li>
+      <li><strong>Feature contract.</strong> Save the 40 expected column names, their types, and the three monetary feature names. The notebook transforms these inputs outside the fitted pipeline, so the API must apply the same numeric coercion, clamp to zero, and <code>log1p</code> once when starting with raw rows.</li>
+      <li><strong>Serving data.</strong> Use <code>players.csv</code> for <code>player_id</code> and <code>name</code>. The reduced <code>players_top5.csv</code> drops names. Use <code>phase4_features_clean.csv</code> to prepare dated demo feature rows. Keep <code>player_id</code> and <code>snapshot_date</code> for lookup and display. Pass only feature columns to the model, which excludes <code>target_value_eur</code>, <code>target_date</code>, <code>days_between</code> and both lookup fields.</li>
+    </ol>
+    <div class="callout"><p><strong>The clock starts at the snapshot date.</strong> The notebook forecasts approximately six months from the valuation and statistics in that row. Label it “Based on data from …”. The stored outputs show snapshots through December 2025 in this run. For current forecasts, refresh the source data and build features as of a recent cutoff with the same rules. This demo can only cover players with a feature row.</p></div>
+  </section>
+
+  <section aria-labelledby="practice">
+    <h2 id="practice">Reproduce one prediction</h2>
+    <p>Run Phase 5 in Colab after restoring <code>phase4_features_clean.csv</code>, then run this cell. It saves one raw test row and the notebook prediction as a fixture, which is a known input and expected output.</p>
+    <pre><code>import json
+import platform
+import joblib
+import sklearn
+
+columns = X_train_val.columns.tolist()
+joblib.dump(final_model, "player_value.joblib")
+
+with open("prediction_fixture.json", "w") as file:
+    json.dump({
+        "feature_columns": columns,
+        "feature_dtypes": X_train_val.dtypes.astype(str).to_dict(),
+        "money_features": money_features,
+        "expected_eur": float(predictions[0]),
+    }, file, indent=2)
+
+test.iloc[[0]][columns].to_csv("raw_test_row.csv", index=False)
+print(platform.python_version())
+sklearn.show_versions()</code></pre>
+    <p>Download the three files. In a fresh Python process with the training versions of scikit-learn and its dependencies, run the check below. Load only a trusted artifact you exported. The fixture contains a raw input row, so it exercises the transforms that happen before the model. <a href="https://scikit-learn.org/stable/model_persistence.html">scikit-learn model persistence</a></p>
+    <pre><code>import json
+import math
+from pathlib import Path
+import joblib
+import numpy as np
+import pandas as pd
+
+fixture = json.loads(Path("prediction_fixture.json").read_text())
+text_types = {
+    name: "object" for name, dtype in fixture["feature_dtypes"].items()
+    if dtype in ("object", "category")
+}
+row = pd.read_csv("raw_test_row.csv", dtype=text_types)[fixture["feature_columns"]]
+for name in fixture["money_features"]:
+    row[name] = np.log1p(pd.to_numeric(row[name], errors="coerce").clip(lower=0))
+
+model = joblib.load("player_value.joblib")
+value_eur = max(0.0, float(model.predict(row)[0]))
+assert math.isclose(value_eur, fixture["expected_eur"], rel_tol=1e-8, abs_tol=0.01)
+print(f"Matched notebook prediction: €{value_eur:,.2f}")</code></pre>
+    <p>Once this passes, move the loading and prediction logic into FastAPI. Use its <a href="https://fastapi.tiangolo.com/advanced/events/">lifespan hook</a> to load the model once per process and <code>/docs</code> to try the endpoint before wiring the HTML form. The workspace contains the notebook and its stored outputs, so the fixture steps require the files from your training environment.</p>
+  </section>
+
+  <section aria-labelledby="recall">
+    <h2 id="recall">Check your understanding</h2>
+    <p>Answer each question aloud, then reveal the answer.</p>
+    <p>Two players have the same name. What value should the browser send to the prediction endpoint?</p>
+    <details><summary>Reveal answer</summary><p>Send the selected <code>player_id</code>. The server uses it to find the corresponding feature row.</p></details>
+    <p>You pass raw euro values directly to <code>final_model.predict</code>. What step did you skip?</p>
+    <details><summary>Reveal answer</summary><p>Apply the notebook’s numeric coercion, nonnegative clamp, and <code>log1p</code> to the three monetary input columns. The model itself handles the inverse transform on its output.</p></details>
+    <p>A player’s latest available snapshot is December 2025. What date anchors the forecast?</p>
+    <details><summary>Reveal answer</summary><p>December 2025. The estimate is for about six months after that snapshot.</p></details>
+  </section>
+
+  <footer>
+    <p>Ask me a follow-up if a Colab export, a feature column, or the first FastAPI request is unclear.</p>
+    <p><a href="../reference/web-app-architecture.html">Stack, database, and endpoint reference</a></p>
+    <p><a href="0002-choose-what-to-predict.html">Next lesson: Choose what the model predicts</a></p>
+  </footer>
+</main>
+</body>
+</html>

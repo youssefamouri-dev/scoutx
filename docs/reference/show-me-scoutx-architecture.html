@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScoutX · One-week architecture</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+  <style>
+    h1 { max-width: 20ch; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-top: 1rem; }
+    h3 { margin-top: 1.25rem; }
+    figure { margin: 1rem 0; }
+    figcaption { color: var(--muted); font-size: .89rem; }
+    .scroll table { min-width: 32rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ScoutX web app architecture</h1>
+    <p>One week to ship a working flow. Sign in, search the player catalog, generate a dated market-value forecast, and save it to a private collection. A one-row CSV upload is an optional extension once the main flow works.</p>
+    <nav aria-label="On this page">
+      <a href="#stack">Stack</a>
+      <a href="#flow">Requests</a>
+      <a href="#model">Model</a>
+      <a href="#database">Database</a>
+      <a href="#api">API</a>
+      <a href="#layout">Folders</a>
+      <a href="#build">Build order</a>
+    </nav>
+  </header>
+
+  <section aria-labelledby="stack">
+    <h2 id="stack">Stack and responsibilities</h2>
+    <figure>
+      <div class="flow">
+        <div>
+          <div class="node"><strong>Browser</strong><small>HTML, CSS, vanilla TypeScript, Vite</small></div>
+          <div class="node"><strong>Supabase Auth</strong><small>Browser signs in here using supabase-js</small></div>
+        </div>
+        <span>⇄ HTTPS / JSON</span>
+        <div class="node"><strong>FastAPI on Uvicorn</strong><small>Validates requests with Pydantic, checks identity, runs predictions, and handles collections</small></div>
+        <span>⇄ Python / HTTPS</span>
+        <div>
+          <div class="node"><strong>Server files + Python model</strong><small>Player CSV, feature schema, and fitted scikit-learn model</small></div>
+          <div class="node"><strong>Supabase Postgres</strong><small>Predictions and private collections via the Supabase Data API</small></div>
+        </div>
+      </div>
+      <figcaption>The browser calls Supabase Auth for sessions and FastAPI for ScoutX features. FastAPI calls the model as a local Python function and sends database requests to Supabase over HTTPS.</figcaption>
+    </figure>
+    <div class="scroll" tabindex="0" role="region" aria-label="Technology table">
+      <table>
+        <thead><tr><th scope="col">Concept</th><th scope="col">Technology</th><th scope="col">Responsibility</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">UI and requests</th><td>HTML, CSS, TypeScript, Vite, browser <code>fetch</code></td><td>Render sign-in, player search, the estimate, and collection screens. Vite compiles TypeScript. <code>fetch</code> calls <code>/api</code>.</td></tr>
+          <tr><th scope="row">Authentication</th><td>Supabase Auth, <code>@supabase/supabase-js</code>, bearer tokens</td><td>Supabase manages accounts, email confirmation if enabled, and sessions. FastAPI verifies who is calling it.</td></tr>
+          <tr><th scope="row">API and validation</th><td>Python, FastAPI, Pydantic, Uvicorn</td><td>Validate inputs, enforce access, and expose documented HTTP endpoints at <code>/docs</code>.</td></tr>
+          <tr><th scope="row">Player catalog</th><td>Read-only CSV, pandas</td><td>Look up players by name and get one chosen usable snapshot per player. Prepare it once from the existing training data.</td></tr>
+          <tr><th scope="row">Model</th><td>Colab, scikit-learn, pandas, NumPy, joblib</td><td>Fit and export in Colab. Load the fitted object when FastAPI starts and use it for inference.</td></tr>
+          <tr><th scope="row">Persistence</th><td>Supabase Postgres, SQL migrations, Supabase Data API</td><td>Store users’ generated forecasts and collection links. Use database constraints and row-level security.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="flow">
+    <h2 id="flow">From sign-in to a saved forecast</h2>
+    <ol>
+      <li><strong>Sign in.</strong> TypeScript calls Supabase Auth for sign-up and login. Supabase returns a session with an access token. If email confirmation is enabled, the user confirms their email before signing in.</li>
+      <li><strong>Search.</strong> The browser calls <code>GET /api/players?q=haaland</code> with <code>Authorization: Bearer &lt;access_token&gt;</code>. FastAPI validates the token with Supabase Auth, searches the CSV, and returns name, player ID, snapshot date, and disambiguating information when available.</li>
+      <li><strong>Predict.</strong> The browser sends the selected player ID. FastAPI gets the feature row, runs the model, and writes the generated prediction with the verified user ID. The response contains its prediction ID, estimated EUR, input valuation, snapshot date, and approximate forecast date.</li>
+      <li><strong>Save.</strong> The browser sends the prediction ID to the chosen collection’s endpoint. Postgres checks ownership and records the link. Opening the collection later reads the stored estimate and its dates.</li>
+    </ol>
+    <pre><code>Browser                  FastAPI                    Server data
+   │  POST /api/predictions │
+   ├───────────────────────►│── verify token ─────► Supabase Auth
+   │                        │── read snapshot ────► Player CSV
+   │                        │── call predict() ───► Loaded model
+   │                        │── store forecast ───► Supabase Postgres
+   │◄───────────────────────┤   Return prediction ID + result
+   │
+   │   POST /api/collections/{id}/items
+   ├───────────────────────►│── add owned link ───► Supabase Postgres
+   │◄───────────────────────┤   Confirm save</code></pre>
+    <p>For this version, FastAPI can verify each protected request with <code>supabase.auth.get_user(access_token)</code>. Its verified user UUID is the owner. An absent or invalid token returns <code>401</code>. The provider’s verification endpoint is used with the explicit request token. <a href="https://supabase.com/docs/reference/python/auth-getuser">Supabase Python user verification</a></p>
+  </section>
+
+  <section aria-labelledby="model">
+    <h2 id="model">How FastAPI runs the model</h2>
+    <figure>
+      <div class="flow">
+        <div class="node"><strong>Offline in Colab</strong><small>Fit the notebook’s <code>final_model</code> and export it with its expected input schema</small></div>
+        <span>→ Export files</span>
+        <div class="node"><strong>FastAPI startup</strong><small>Load the trusted joblib artifact, feature schema, and CSV once per process</small></div>
+        <span>→ At request time</span>
+        <div class="node"><strong>Local Python call</strong><small>Prepare a one-row pandas DataFrame, call <code>model.predict(row)</code>, and return EUR</small></div>
+      </div>
+    </figure>
+    <pre><code>predict_from_catalog(player_id)
+  snapshot = lookup_in_csv(player_id)
+  return estimate(snapshot)
+
+predict_from_upload(csv_file)  # optional
+  snapshot = parse_one_raw_row(csv_file)
+  return estimate(snapshot)
+
+estimate(snapshot)
+  validate the dated snapshot and select the 40 model columns
+  apply the notebook's three monetary input transforms
+  run final_model.predict on a one-row DataFrame
+  clamp the estimate to zero and attach its dates and model version</code></pre>
+    <p>The notebook’s fitted object already handles imputation, scaling, categorical encoding, and converting the prediction back to euros. Reproduce the three input transforms outside that object for raw <code>snapshot_value_eur</code>, <code>previous_market_value</code>, and <code>last_transfer_fee</code>. Export the ordered columns, data types, permitted missing fields, and model version alongside the artifact. Use the same Python library versions as training and load only your own trusted model file. <a href="https://fastapi.tiangolo.com/advanced/events/">FastAPI lifespan</a> · <a href="https://scikit-learn.org/stable/model_persistence.html">scikit-learn persistence</a></p>
+    <p>Build <code>player_snapshots.csv</code> by joining the original <code>players.csv</code> names with usable rows from <code>phase4_features_clean.csv</code> by <code>player_id</code>. Keep one latest usable snapshot per player, deterministically resolving same-date duplicates. Keep the ID and <code>snapshot_date</code> for the app and omit target fields entirely from the serving export. The name is for search and display.</p>
+    <div class="callout"><p><strong>Optional upload.</strong> Publish a one-row CSV template with the snapshot date, an optional display name, and all 40 raw feature columns. Validate the schema, units where possible, missing-value rules, and upload size. An allowed missing value is distinct from zero. Keep the catalog independent from uploads. The app labels a forecast using the supplied snapshot date plus approximately six calendar months.</p></div>
+    <p><a href="../lessons/0001-from-notebook-to-fastapi.html">Notebook export and one-prediction check</a> · <a href="../lessons/0002-choose-what-to-predict.html">Snapshot dates and forecast horizons</a></p>
+  </section>
+
+  <section aria-labelledby="database">
+    <h2 id="database">Four tables, including Supabase Auth</h2>
+    <pre><code>auth.users ── owns many ──► collections ── contains many ──┐
+     │                                                    ▼
+     └─────── owns many ──► predictions ◄── points to ── collection_items</code></pre>
+    <p><code>collection_items</code> is the link table. One prediction can appear in several of the same user’s collections. The app creates three tables in the <code>public</code> schema. Supabase manages <code>auth.users</code>.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Database schema table">
+      <table>
+        <thead><tr><th scope="col">Table</th><th scope="col">Columns</th><th scope="col">Purpose</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>auth.users</code></th><td><code>id</code> UUID, managed by Supabase</td><td>The owner ID used by the app. Supabase handles account credentials and sessions.</td></tr>
+          <tr><th scope="row"><code>collections</code></th><td><code>id</code> UUID, <code>owner_id</code> UUID → <code>auth.users.id</code>, <code>name</code> text, <code>created_at</code> timestamptz</td><td>A user’s named list. Create, open, rename, or delete it.</td></tr>
+          <tr><th scope="row"><code>predictions</code></th><td><code>id</code> UUID, <code>owner_id</code> UUID → <code>auth.users.id</code>, <code>source</code> text (<code>catalog</code> or <code>upload</code>), optional <code>player_id</code> and <code>player_name</code>, <code>snapshot_date</code> date, <code>forecast_date</code> date, <code>snapshot_value_eur</code> and <code>predicted_value_eur</code> numeric, <code>model_version</code> text, <code>created_at</code> timestamptz</td><td>An immutable result generated by FastAPI. One row per generated forecast. Catalog IDs are text from CSV, and uploads may omit them.</td></tr>
+          <tr><th scope="row"><code>collection_items</code></th><td><code>collection_id</code> UUID, <code>prediction_id</code> UUID, <code>owner_id</code> UUID, <code>created_at</code> timestamptz</td><td>Joins a collection to a forecast. The primary key is the pair <code>(collection_id, prediction_id)</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>Ownership and deletion</h3>
+    <ul>
+      <li>Enable row-level security on all three app tables. Authorized reads and collection writes use the user’s bearer token with the Supabase publishable key. Policies check <code>owner_id = auth.uid()</code> for existing and new rows as appropriate. Use request-specific authorization headers.</li>
+      <li>Give authenticated users read access to their own predictions. FastAPI inserts generated predictions using a server-only Supabase secret, derives <code>owner_id</code> from the verified session, and computes the EUR estimate itself. The secret bypasses row-level security. Use it only in the function that inserts predictions.</li>
+      <li>Make <code>(id, owner_id)</code> unique on each parent table. Set composite foreign keys from the link table to those pairs so each link belongs to the same owner as both parents. Deleting a collection cascades to its items, preserving the forecast and any links in other collections.</li>
+    </ul>
+    <p>Player search uses the CSV and shares the same data across accounts. The database stores the result amounts, dates, identity, and model version so opening a collection later returns the original forecast even if the CSV changes. <a href="https://supabase.com/docs/guides/database/postgres/row-level-security">Supabase row-level security</a> · <a href="https://supabase.com/docs/guides/getting-started/api-keys">Supabase API keys</a></p>
+  </section>
+
+  <section aria-labelledby="api">
+    <h2 id="api">API contract</h2>
+    <p>Supabase Auth exposes sign-up, sign-in, and sign-out through its JavaScript SDK. TypeScript calls the following FastAPI endpoints with the active session token.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="API endpoint table">
+      <table>
+        <thead><tr><th scope="col">Request</th><th scope="col">Request and response</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /api/players?q=haaland</code></td><td>Returns matching catalog players and their snapshot dates. An empty array means there is no match.</td></tr>
+          <tr><td><code>POST /api/predictions</code></td><td>JSON with <code>player_id</code>. Returns the persisted prediction and its ID.</td></tr>
+          <tr><td><code>GET /api/predictions/template</code><br><code>POST /api/predictions/upload</code></td><td>Optional. Download the CSV template or submit one CSV row as <code>multipart/form-data</code> and receive the same prediction response.</td></tr>
+          <tr><td><code>POST /api/collections</code><br><code>GET /api/collections</code></td><td>Create a collection with <code>{"name":"Shortlist"}</code> or list your collections.</td></tr>
+          <tr><td><code>GET /api/collections/{id}</code><br><code>PATCH /api/collections/{id}</code><br><code>DELETE /api/collections/{id}</code></td><td>Open a collection with its saved forecasts, rename it, or delete it.</td></tr>
+          <tr><td><code>POST /api/collections/{id}/items</code><br><code>DELETE /api/collections/{id}/items/{prediction_id}</code></td><td>Save an existing <code>prediction_id</code> or remove the link. Repeat saves of the same forecast can return the existing link.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Use <code>404</code> for a missing or inaccessible object and <code>422</code> for invalid input. In the UI, show loading, empty search results, and errors alongside the predicted EUR, starting value, and both dates.</p>
+  </section>
+
+  <section aria-labelledby="layout">
+    <h2 id="layout">Proposed folder structure</h2>
+    <pre><code>ScoutX/
+├── scoutx1.ipynb                    # fit, test, and export in Colab
+├── frontend/
+│   ├── index.html                   # sign-in, search, result, collections
+│   ├── src/
+│   │   ├── main.ts                  # bind forms and render state
+│   │   ├── auth.ts                  # Supabase browser client and session
+│   │   ├── api.ts                   # typed fetch calls to FastAPI
+│   │   └── styles.css
+│   ├── vite.config.ts               # local /api proxy
+│   └── package.json
+├── backend/
+│   ├── app/
+│   │   ├── main.py                  # FastAPI app, lifespan, router setup
+│   │   ├── auth.py                  # verify token, derive current user
+│   │   ├── db.py                    # use Supabase Data API
+│   │   ├── schemas.py               # request and response validation
+│   │   ├── catalog.py               # load CSV and look up player snapshots
+│   │   ├── model.py                 # load and run sklearn inference
+│   │   └── routes/
+│   │       ├── players.py
+│   │       ├── predictions.py
+│   │       └── collections.py
+│   ├── data/player_snapshots.csv    # prepared serving data
+│   ├── artifacts/
+│   │   ├── player_value.joblib      # fitted model
+│   │   └── feature_schema.json      # inputs, transforms, model version
+│   └── requirements.txt            # compatible Python dependencies
+├── supabase/migrations/
+│   └── 001_app_schema.sql           # tables, foreign keys, grants, RLS
+├── .gitignore
+└── README.md                       # setup, export, demo, and limitations</code></pre>
+    <p>In development, run the Vite dev server and Uvicorn. TypeScript calls relative <code>/api/...</code> URLs and Vite forwards them to <code>http://127.0.0.1:8000</code>. For a hosted demo, build with Vite and serve <code>frontend/dist</code> with FastAPI after registering the API routes, so the site and API share an origin. Supabase remains hosted separately. <a href="https://vite.dev/config/server-options.html#server-proxy">Vite development proxy</a></p>
+    <p>The frontend gets the public Supabase project URL and publishable key through Vite’s environment variables. The backend gets the project URL, publishable key, and server-only secret from its own environment. Keep real environment files out of Git.</p>
+  </section>
+
+  <section aria-labelledby="build">
+    <h2 id="build">Build in this order</h2>
+    <ol>
+      <li><strong>Recover and verify the model.</strong> Retrieve <code>players.csv</code> and <code>phase4_features_clean.csv</code> or recover them from Colab. Export the fitted model and match one known notebook prediction, then prepare the serving CSV.</li>
+      <li><strong>Connect browser and backend.</strong> Apply the Supabase schema, sign in from the browser, and make a protected search and prediction work.</li>
+      <li><strong>Complete collections.</strong> Test create, open, rename, delete, save, and remove. Use two accounts to verify collection isolation.</li>
+      <li><strong>Add the upload if time remains.</strong> Route it through the same prediction logic and show the same date and version information.</li>
+    </ol>
+    <p>For the presentation, show one known player end to end. Explain that the result is a roughly six-month forecast from the displayed input date, and show the notebook’s held-out comparison against keeping the starting value unchanged.</p>
+  </section>
+</main>
+</body>
+</html>

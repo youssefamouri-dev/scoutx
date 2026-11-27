@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Football market-value app reference</title>
+  <link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Football market-value app reference</h1>
+    <p><a href="../lessons/0001-from-notebook-to-fastapi.html">Return to the notebook export lesson</a></p>
+    <p>This reference describes the SQLite prototype. For the managed authentication and hosted database option, see <a href="../lessons/0002-choose-what-to-predict.html#architecture">Supabase and FastAPI</a>.</p>
+    <p><a href="show-me-scoutx-architecture.html">Open the one-week ScoutX architecture with Supabase</a></p>
+  </header>
+
+  <section aria-labelledby="stack">
+    <h2 id="stack">Use one backend and one database</h2>
+    <table>
+      <thead><tr><th scope="col">Layer</th><th scope="col">Choice and responsibility</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Browser</th><td>HTML for forms, CSS for presentation, and vanilla TypeScript for search, results, and collections. Vite compiles TypeScript and can proxy <code>/api</code> to FastAPI during development. <a href="https://vite.dev/guide/">Vite guide</a></td></tr>
+        <tr><th scope="row">API</th><td>Python, FastAPI, and Pydantic. FastAPI checks sessions, validates JSON, looks up the player, runs the model, and responds. Uvicorn runs the server. Serve the built frontend and <code>/api</code> under one origin so the browser can use relative URLs. <a href="https://fastapi.tiangolo.com/tutorial/body/">FastAPI request bodies</a></td></tr>
+        <tr><th scope="row">Prediction</th><td>pandas, NumPy, and scikit-learn run inside FastAPI. Load your versioned <code>.joblib</code> file when the server starts. Keep the matching feature contract and dependency versions with it. <a href="https://scikit-learn.org/stable/model_persistence.html">Model persistence</a></td></tr>
+        <tr><th scope="row">Database</th><td>Start with SQLModel and SQLite on a persistent disk. Yes, you need persistent storage for accounts, sessions, and collections. You can also import the player directory and feature snapshots into the same database. PostgreSQL is a later option if you need multiple API instances or more concurrent writers. <a href="https://fastapi.tiangolo.com/tutorial/sql-databases/">FastAPI SQL tutorial</a> · <a href="https://www.sqlite.org/whentouse.html">SQLite use cases</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="storage">
+    <h2 id="storage">Connect the records</h2>
+    <div class="flow">
+      <div class="node"><strong>Account</strong><small>One user owns many collections.</small></div>
+      <span>→</span>
+      <div class="node"><strong>Collection</strong><small>One collection contains many saved entries.</small></div>
+      <span>→</span>
+      <div class="node"><strong>Collection entry</strong><small>Each entry points to an estimate for a player.</small></div>
+    </div>
+    <ul>
+      <li><strong>Identity</strong> lives in <code>users</code> and <code>sessions</code>. Give each account a unique email and store an Argon2id password hash. At login, issue an opaque session token in an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie with <code>Secure</code> over HTTPS. Keep session expiry server-side, invalidate it at logout, and check CSRF protection on writes. <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">OWASP password storage</a> · <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html">OWASP session management</a></li>
+      <li><strong>Football data</strong> lives in <code>players</code> and <code>player_snapshots</code>. Each snapshot records a player ID, data date, and features. For a first import, one latest eligible row per player is enough. Resolve any same-date duplicates explicitly before choosing a row.</li>
+      <li><strong>Estimates</strong> live in <code>predictions</code>. Persist the server-generated prediction ID, owner, player ID, amount in euros, snapshot date, and model version. That gives a later save request a trustworthy ID and preserves the original estimate when data changes.</li>
+      <li><strong>Saved collections</strong> live in <code>collections</code> and <code>collection_items</code>. Store a collection’s owner and title, and link predictions with a unique pair of collection ID and prediction ID. Require the signed-in user to own both when saving. Check collection ownership on reads, renames, and deletes. When deleting a collection, remove its links so an estimate saved elsewhere remains available.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="api">
+    <h2 id="api">Agree on the HTTP contract</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="API endpoint table">
+      <table>
+        <thead><tr><th scope="col">Request</th><th scope="col">What FastAPI does</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /api/auth/register</code><br><code>POST /api/auth/login</code><br><code>GET /api/auth/session</code><br><code>POST /api/auth/logout</code></td><td>Create an account, start a session, restore the sign-in state and CSRF token after refresh, or end the session.</td></tr>
+          <tr><td><code>GET /api/players?q=...</code></td><td>Return matching names and IDs for players with feature data.</td></tr>
+          <tr><td><code>POST /api/predictions</code></td><td>Accept <code>player_id</code>, create a prediction, and return its ID, EUR estimate, snapshot date, horizon, and model version.</td></tr>
+          <tr><td><code>POST /api/collections</code><br><code>GET /api/collections</code><br><code>GET /api/collections/{id}</code><br><code>PATCH /api/collections/{id}</code><br><code>DELETE /api/collections/{id}</code></td><td>Create, list, open, rename, and delete the signed-in user’s collections.</td></tr>
+          <tr><td><code>POST /api/collections/{id}/items</code><br><code>DELETE /api/collections/{id}/items/{prediction_id}</code></td><td>Add a saved estimate by its <code>prediction_id</code> or remove its link.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The prediction and collection routes require a valid session. FastAPI gets the owner from that session. The browser sends resource IDs, and FastAPI checks access before querying or changing private data. Return <code>401</code> for a missing session and <code>404</code> for a missing or inaccessible resource.</p>
+
+    <h3>TypeScript sends the selected player ID</h3>
+    <pre><code>async function predict(playerId: number, csrfToken: string) {
+  const response = await fetch("/api/predictions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRF-Token": csrfToken,
+    },
+    body: JSON.stringify({ player_id: playerId }),
+  })
+  if (response.status === 401) throw new Error("Sign in to predict")
+  if (response.status === 404) throw new Error("No player snapshot found")
+  if (!response.ok) throw new Error("Prediction request failed")
+  return response.json()
+}</code></pre>
+    <p>On the same origin the browser includes its session cookie. The sample assumes a CSRF token issued by the API for that session and checked by the server. The prediction ID from the response is what the save button sends to the collections endpoint. <a href="https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch">MDN Fetch API</a></p>
+
+    <h3>FastAPI turns that JSON into a Python function call</h3>
+    <pre><code>class PredictionRequest(BaseModel):
+    player_id: int
+
+@app.post("/api/predictions", status_code=201)
+def predict(body: PredictionRequest, user=Depends(require_session_and_csrf)):
+    row = find_latest_snapshot(body.player_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No player snapshot")
+    value_eur = estimate_eur(row)
+    return store_prediction(user.id, row, value_eur)</code></pre>
+    <p>This sketch assumes the FastAPI and Pydantic imports, a FastAPI <code>app</code>, and the project functions shown. <code>estimate_eur</code> uses the loaded model and the feature preparation from the lesson. <code>store_prediction</code> writes the record and returns its fields as JSON. Start a local <code>main.py</code> with <code>uvicorn main:app --reload</code> and open <code>http://127.0.0.1:8000/docs</code> to try routes as you build them. <a href="https://fastapi.tiangolo.com/tutorial/body/">FastAPI request bodies and interactive docs</a></p>
+  </section>
+
+  <section aria-labelledby="order">
+    <h2 id="order">Build in this order</h2>
+    <ol>
+      <li>Export the model and match one notebook result in a clean Python process.</li>
+      <li>Make the one-row prediction work through FastAPI locally, then display it through a TypeScript <code>fetch</code> call.</li>
+      <li>Import the player directory and feature snapshots into SQLite, then wire up name search and player selection.</li>
+      <li>Add registration and sign-in, then protect prediction and collection routes on the server before sharing the app.</li>
+      <li>Add collection creation, listing, opening, renaming, deletion, and saving or removing estimates. Test with two accounts and check that each sees only its own collections.</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
