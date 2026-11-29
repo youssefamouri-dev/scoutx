@@ -79,9 +79,9 @@ npx.cmd supabase@3.4.0 db push --dry-run --remote
 npx.cmd supabase@3.4.0 db push --remote
 ~~~
 
-The plan for a new project should list
-`20261129130000_create_private_collections.sql`. Confirm the target and apply it.
-Check for the three new tables in the public schema. Keep the Data API
+Review the pending files from `supabase/migrations` and confirm the hosted
+target before applying them. The public schema includes `collections`,
+`predictions`, `collection_items`, and `profiles`. Keep the Data API
 enabled for that schema.
 Users can delete their own forecasts. Deleting a forecast also removes its
 links from any private collections that contain it.
