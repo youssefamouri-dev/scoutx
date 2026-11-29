@@ -20,19 +20,38 @@ Replace the placeholders in both files. Put the secret key only in
 `backend/.env` or the API process environment. Vite exposes the
 two frontend settings to browsers. Git ignores both local files.
 
-In one terminal at the repository root, install and start FastAPI.
+### Install dependencies
+
+From the repository root, create the Python virtual environment once and
+install the backend dependencies, including the FastAPI CLI.
 
 ~~~powershell
 python -m venv backend/.venv
 & .\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
-& .\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ~~~
 
-In a second terminal at the repository root, install and start Vite.
+From the repository root, install the frontend dependencies. Run this again
+when the frontend lockfile changes.
 
 ~~~powershell
 Set-Location frontend
 npm.cmd ci
+~~~
+
+### Start both servers
+
+In one PowerShell terminal at the repository root, start FastAPI. The command
+uses the project's virtual environment and reads the app entry point from
+pyproject.toml.
+
+~~~powershell
+& .\backend\.venv\Scripts\fastapi.exe dev
+~~~
+
+In a second PowerShell terminal at the repository root, start Vite.
+
+~~~powershell
+Set-Location frontend
 npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ~~~
 
@@ -41,25 +60,31 @@ Open [the local app](http://127.0.0.1:5173). Fetch
 `{"status":"ok"}`. This checks that Vite can reach FastAPI. FastAPI's interactive
 API docs are at [port 8000](http://127.0.0.1:8000/docs).
 
+Keep both terminals open while you work. Press Ctrl+C in both when you finish.
+Restart the relevant server after editing its environment file. Reinstall
+backend dependencies when backend/requirements.txt changes.
+
 ## Apply the hosted database migration
 
-Install the [Supabase CLI v3](https://supabase.com/docs/guides/local-development/cli/getting-started).
-From the repository root, initialize the CLI configuration once per checkout.
-Sign in, link the hosted project, and review the migration plan before applying
-it. Replace YOUR_PROJECT_REF with the reference from the hosted project.
+Run the [Supabase CLI v3](https://supabase.com/docs/guides/local-development/cli/getting-started)
+through `npx.cmd` from the repository root. If `supabase/config.jsonc` does
+not exist, initialize it with `npx.cmd supabase@3.4.0 init`. Then sign in,
+link the hosted project, and review the migration plan before applying it.
+Replace YOUR_PROJECT_REF with the reference from the hosted project.
 
 ~~~powershell
-supabase init
-supabase login
-supabase link --project-ref YOUR_PROJECT_REF
-supabase db push --dry-run --remote
-supabase db push --remote
+npx.cmd supabase@3.4.0 login
+npx.cmd supabase@3.4.0 link --project-ref YOUR_PROJECT_REF
+npx.cmd supabase@3.4.0 db push --dry-run --remote
+npx.cmd supabase@3.4.0 db push --remote
 ~~~
 
 The plan for a new project should list
-`20261129130000_create_private_collections.sql`. Confirm the target and apply
-it. Check for the three new tables in the public schema. Keep the Data API
+`20261129130000_create_private_collections.sql`. Confirm the target and apply it.
+Check for the three new tables in the public schema. Keep the Data API
 enabled for that schema.
+Users can delete their own forecasts. Deleting a forecast also removes its
+links from any private collections that contain it.
 [Deploy database migrations](https://supabase.com/docs/guides/deployment/database-migrations)
 
 ## Prepare two demo accounts

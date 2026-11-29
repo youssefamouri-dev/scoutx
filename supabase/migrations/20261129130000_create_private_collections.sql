@@ -51,7 +51,7 @@ revoke all on public.collections, public.predictions, public.collection_items
 grant select, insert, delete on public.collections to authenticated;
 grant update (name) on public.collections to authenticated;
 grant select, insert, delete on public.collection_items to authenticated;
-grant select on public.predictions to authenticated;
+grant select, delete on public.predictions to authenticated;
 grant insert, select on public.predictions to service_role;
 
 create policy collections_select_own on public.collections
@@ -70,6 +70,9 @@ create policy collections_delete_own on public.collections
 
 create policy predictions_select_own on public.predictions
     for select to authenticated using (owner_id = (select auth.uid()));
+
+create policy predictions_delete_own on public.predictions
+    for delete to authenticated using (owner_id = (select auth.uid()));
 
 create policy collection_items_select_own on public.collection_items
     for select to authenticated using (owner_id = (select auth.uid()));
