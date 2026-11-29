@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScoutX request flow · Auth, forecasts, and collections</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #21192c;
+      --muted: #51465e;
+      --paper: #fbf9fe;
+      --line: #ded5e9;
+      --purple: #68289d;
+      --purple-bg: #f3eafb;
+      --green: #125c4a;
+      --green-bg: #e9f6ef;
+      --amber: #7b4420;
+      --amber-bg: #fff2e5;
+      font: 16px/1.5 system-ui, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    main { max-width: 76rem; margin: auto; padding: 2.75rem clamp(1rem, 4vw, 3rem); }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1 { font-size: clamp(2.3rem, 6vw, 4.35rem); line-height: 1.06; letter-spacing: -.04em; }
+    h2 { font-size: clamp(1.45rem, 3vw, 2.15rem); letter-spacing: -.035em; }
+    h3 { font-size: 1.25rem; }
+    a { color: var(--purple); text-underline-offset: .16em; }
+    code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
+    .lead { margin-top: .85rem; max-width: 62ch; font-size: 1.14rem; }
+    .scope, .caption { color: var(--muted); font-size: .88rem; }
+    .scope { margin-top: .6rem; max-width: 83ch; }
+    nav, .sources { display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
+    nav { margin-top: 1rem; }
+    section { margin-top: 2.15rem; }
+    .section-title { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .8rem; margin-bottom: .65rem; }
+    .status { border-radius: 999px; padding: .17rem .6rem; font-size: .875rem; font-weight: 700; }
+    .current { background: var(--green-bg); color: var(--green); }
+    .planned { background: var(--amber-bg); color: var(--amber); }
+    .panel, .sequence, .track { background: white; border: 1px solid var(--line); border-radius: .8rem; }
+    .panel, .track { padding: .85rem 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .65rem; }
+    .grid p { margin-top: .28rem; }
+    .credentials { margin-top: 1.2rem; }
+    .credentials .panel { background: var(--purple-bg); }
+    .credentials .panel:nth-child(3) { background: var(--amber-bg); }
+    .credentials h2 { font-size: 1.3rem; letter-spacing: -.015em; }
+    .sequence { padding: .75rem; }
+    .lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+    .actor { text-align: center; border: 1px solid var(--line); border-radius: .5rem; padding: .35rem; }
+    .actor small { display: block; color: var(--muted); font-size: .875rem; }
+    .actor.auth { color: var(--green); background: var(--green-bg); border-color: #b8ddce; }
+    .messages { position: relative; list-style: none; margin: 0; padding: .25rem 0 0; }
+    .message { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .signal {
+      grid-column: var(--start) / var(--end);
+      position: relative;
+      padding: .5rem .5rem .48rem;
+      overflow-wrap: anywhere;
+    }
+    .signal::before { content: ""; position: absolute; inset: auto var(--inset, 0) 0; border-bottom: 2px solid var(--purple); }
+    .signal::after { content: ""; position: absolute; right: var(--inset, 0); bottom: -3px; border: 4px solid transparent; border-right: 0; border-left: 7px solid var(--purple); }
+    .auth-hop { --inset: 25%; }
+    .reply .signal::before { border-bottom-style: dashed; border-color: var(--green); }
+    .reply .signal::after { right: auto; left: var(--inset, 0); transform: rotate(180deg); border-left-color: var(--green); }
+    .self .signal { border: 1px solid #b8ddce; border-radius: .35rem; margin: .45rem 0; background: var(--green-bg); }
+    .self .signal::before, .self .signal::after { display: none; }
+    .hop { display: block; color: var(--purple); font-size: .875rem; font-weight: 750; }
+    .reply .hop, .self .hop { color: var(--green); }
+    .why { display: block; color: var(--muted); font-size: .875rem; }
+    .caption { margin-top: .5rem; }
+    .failure { margin-top: .7rem; }
+    .failure code { font-weight: 700; }
+    .strip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .65rem; }
+    .track { min-width: 0; }
+    .track h3 { padding-bottom: .45rem; border-bottom: 1px solid var(--line); }
+    .track ol { list-style: none; margin: .55rem 0 0; padding: 0; }
+    .track li { padding: .18rem 0 .55rem .8rem; margin-left: .18rem; border-left: 2px solid var(--line); position: relative; overflow-wrap: anywhere; }
+    .track li::before { content: ""; position: absolute; width: .45rem; height: .45rem; left: -.29rem; top: .48rem; background: var(--purple); border-radius: 50%; }
+    .track li:last-child { padding-bottom: .12rem; }
+    .tracks { margin-top: .65rem; }
+    .tracks .track:last-child h3 { color: var(--green); }
+    .tracks .track:first-child h3 { color: var(--amber); }
+    .policy { margin-top: .7rem; }
+    .policy .panel { background: var(--green-bg); border-color: #b8ddce; }
+    footer { margin-top: 1.6rem; border-top: 1px solid var(--line); padding-top: .7rem; }
+    footer .sources { margin-top: .3rem; }
+    @media (max-width: 44rem) {
+      main { padding-top: 1.7rem; }
+      .signal { grid-column: 1 / -1; }
+      .auth-hop { --inset: 0; }
+      .strip { grid-template-columns: 1fr; }
+      .actor { font-size: .8rem; }
+      .actor small { display: none; }
+    }
+    @media print {
+      @page { margin: 12mm; }
+      body { background: white; }
+      main { padding: 0; }
+      nav { display: none; }
+      .sequence, .panel, .track { break-inside: avoid; }
+      .section-title { break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ScoutX request flow</h1>
+    <p class="lead"><strong>Supabase Auth verifies the JWT.</strong> FastAPI asks Supabase who the caller is and gates the route. Postgres enforces which records that account can access.</p>
+    <p class="scope">Issue #3 ships the session route and database helpers. The browser sign-in UI, catalog, forecast, and collection routes in the later diagrams are planned.</p>
+    <nav aria-label="Document sections">
+      <a href="#session">Verify a request</a>
+      <a href="#lifecycle">Sign in, refresh, sign out</a>
+      <a href="#features">Generate, save, reopen</a>
+    </nav>
+  </header>
+
+  <aside class="grid credentials" aria-label="Credentials you will see in the diagrams">
+    <div class="panel"><h2>Access token</h2><p>Short-lived user JWT. Travels as <code>Authorization: Bearer &lt;access_token&gt;</code>.</p></div>
+    <div class="panel"><h2>Publishable key</h2><p>Public application credential. Travels as <code>apikey</code> to Supabase. The JWT supplies the user identity.</p></div>
+    <div class="panel"><h2>Server secret key</h2><p>FastAPI environment only. Travels as <code>apikey</code> on the forecast insert and grants <code>service_role</code> access.</p></div>
+  </aside>
+
+  <section id="session" aria-labelledby="session-title">
+    <div class="section-title"><h2 id="session-title">Verify one protected request</h2><span class="status current">Implemented in #3</span></div>
+    <figure aria-labelledby="session-title session-caption">
+      <div class="sequence">
+        <div class="lanes" aria-hidden="true">
+          <div class="actor"><strong>Browser / caller</strong><small>Holds access token</small></div>
+          <div class="actor"><strong>Vite dev proxy</strong><small>localhost:5173</small></div>
+          <div class="actor"><strong>FastAPI</strong><small>127.0.0.1:8000</small></div>
+          <div class="actor auth"><strong>Supabase Auth</strong><small>Hosted HTTPS</small></div>
+        </div>
+        <ol class="messages">
+          <li class="message" style="--start: 2; --end: 6"><div class="signal">
+            <strong class="hop">Caller → Vite → FastAPI</strong>
+            <code>GET /api/session</code> · <code>Authorization: Bearer &lt;access_token&gt;</code>
+            <span class="why">The caller presents its credential. Vite forwards the path and header in local development.</span>
+          </div></li>
+          <li class="message self" style="--start: 5; --end: 9"><div class="signal">
+            <strong class="hop">Inside FastAPI · before the route</strong>
+            <code>VerifiedSession</code> extracts the bearer token and checks its format.
+            <span class="why">Missing or malformed bearer credentials end here with <code>401</code>.</span>
+          </div></li>
+          <li class="message auth-hop" style="--start: 5; --end: 9"><div class="signal">
+            <strong class="hop">FastAPI → Supabase Auth</strong>
+            <code>GET /auth/v1/user</code> · same bearer token · <code>apikey: &lt;publishable key&gt;</code>
+            <span class="why">Ask the issuer to verify the JWT and return the account it identifies.</span>
+          </div></li>
+          <li class="message self" style="--start: 6; --end: 9"><div class="signal">
+            <strong class="hop">Inside Supabase Auth</strong>
+            Validates the JWT, including signature and expiry, and resolves the user.
+          </div></li>
+          <li class="message reply auth-hop" style="--start: 5; --end: 9"><div class="signal">
+            <strong class="hop">Supabase Auth → FastAPI</strong>
+            <code>200</code> · user JSON containing <code>id</code>. Rejected credentials produce an error.
+            <span class="why">FastAPI parses <code>id</code> as a UUID and binds it to the token for this request.</span>
+          </div></li>
+          <li class="message reply" style="--start: 2; --end: 6"><div class="signal">
+            <strong class="hop">FastAPI → Vite → Caller</strong>
+            <code>200 {"account_id":"&lt;verified UUID&gt;"}</code> · <code>Cache-Control: no-store</code>
+            <span class="why">The protected route returns identity. The verification dependency runs again on the next protected call.</span>
+          </div></li>
+        </ol>
+      </div>
+      <figcaption class="caption" id="session-caption">Solid arrows carry requests. Dashed arrows carry responses. Shaded steps run inside one component. FastAPI’s Auth request uses its shared HTTPX client with a 5-second timeout setting.</figcaption>
+    </figure>
+    <div class="grid failure" aria-label="Session route outcomes">
+      <div class="panel"><p><code>401</code> <strong>Credentials rejected</strong><br>Absent or malformed locally, or Auth returns 400, 401, 403, or 404. FastAPI sends <code>WWW-Authenticate: Bearer</code>.</p></div>
+      <div class="panel"><p><code>502</code> <strong>Invalid Auth response</strong><br>Auth responds with 200 but FastAPI cannot extract a valid account UUID.</p></div>
+      <div class="panel"><p><code>503</code> <strong>Auth unavailable</strong><br>The request fails at the network layer or Auth returns another non-200 status. Access fails closed.</p></div>
+    </div>
+  </section>
+
+  <section id="lifecycle" aria-labelledby="lifecycle-title">
+    <div class="section-title"><h2 id="lifecycle-title">How the browser gets and replaces its token</h2><span class="status planned">Browser flow in #7</span></div>
+    <div class="strip">
+      <figure class="track">
+        <h3>Sign in</h3>
+        <ol>
+          <li><strong class="hop">Browser SDK → Supabase Auth</strong><code>signInWithPassword()</code> sends email and password to <code>POST /auth/v1/token?grant_type=password</code> with the publishable key. Auth checks the password.</li>
+          <li><strong class="hop">Supabase Auth → Browser SDK</strong>Returns <code>access_token</code>, <code>refresh_token</code>, expiry, and user data on success.</li>
+          <li><strong class="hop">Browser → FastAPI</strong>Subsequent protected requests send the current access token. Password and refresh token stay on the Auth path.</li>
+        </ol>
+      </figure>
+      <figure class="track">
+        <h3>Refresh and sign out</h3>
+        <ol>
+          <li><strong class="hop">Browser SDK → Supabase Auth → Browser SDK</strong><code>POST /auth/v1/token?grant_type=refresh_token</code> exchanges the refresh token for a new access token and a rotated refresh token. Future FastAPI calls use the new access token.</li>
+          <li><strong class="hop">Browser SDK → Supabase Auth</strong><code>signOut()</code> calls <code>POST /auth/v1/logout?scope=…</code> with the bearer token. The selected scope controls which refresh access is revoked. The browser clears its session when signing out of the current session.</li>
+          <li><strong class="hop">Session lifetime</strong>Signing out ends refresh access. An already issued JWT can remain usable until expiry at a service that checks only the JWT.</li>
+        </ol>
+      </figure>
+    </div>
+  </section>
+
+  <section id="features" aria-labelledby="features-title">
+    <div class="section-title"><h2 id="features-title">From player snapshot to private collection</h2><span class="status planned">Planned route wiring</span></div>
+    <p class="caption">Each browser call carries the user JWT and enters the verification flow above. Local browser calls go through Vite. FastAPI then chooses the downstream credential for the operation.</p>
+    <div class="strip tracks">
+      <figure class="track">
+        <h3>Generate a forecast · server-key write</h3>
+        <ol>
+          <li><strong class="hop">Browser → FastAPI · search</strong><code>GET /api/players?q=haaland</code>. The query selects names to match. FastAPI searches the local player catalog and returns stable player IDs plus available details such as club or position.</li>
+          <li><strong class="hop">Browser → FastAPI · generate</strong><code>POST /api/predictions</code>. Send a catalog <code>player_id</code> or manual snapshot fields such as date, EUR amount, and player details.</li>
+          <li><strong class="hop">FastAPI → player catalog / baseline calculation</strong>The catalog path looks up the latest usable dated valuation by ID. The manual path uses validated input. FastAPI carries the EUR amount forward six calendar months and stamps <code>baseline-v1</code>.</li>
+          <li><strong class="hop">FastAPI → Supabase Data API</strong><code>POST /rest/v1/predictions</code> · <code>apikey: &lt;server secret&gt;</code> · <code>Prefer: return=representation</code>. JSON carries source, player details, dates, values, version, and <code>owner_id</code> from the verified account.</li>
+          <li><strong class="hop">Data API → Postgres → FastAPI → Browser</strong>The service role bypasses row-level security. The migration grants it forecast insert access. An ordinary account can read and delete its forecasts under policy. The insert returns the stored row and its forecast ID.</li>
+        </ol>
+      </figure>
+      <figure class="track">
+        <h3>Save and reopen · user-scoped access</h3>
+        <ol>
+          <li><strong class="hop">Browser → FastAPI · create or save</strong><code>POST /api/collections</code> sends a name. <code>POST /api/collections/{id}/items</code> sends a <code>prediction_id</code> to link an existing forecast.</li>
+          <li><strong class="hop">FastAPI → Data API · write</strong>Send the publishable key and the verified user’s bearer token. Write the name to <code>collections</code> or the two IDs to <code>collection_items</code>. The database defaults the owner to <code>auth.uid()</code>.</li>
+          <li><strong class="hop">Browser → FastAPI → Data API · reopen</strong><code>GET /api/collections/{id}</code>. FastAPI can query <code>/rest/v1/collections</code>, <code>collection_items</code>, and <code>predictions</code> with filters and the same user-scoped credentials.</li>
+          <li><strong class="hop">Data API → Postgres · authorize</strong>The user JWT establishes the authenticated role and <code>auth.uid()</code>. Grants permit the operation. Row-level security checks <code>owner_id = auth.uid()</code>.</li>
+          <li><strong class="hop">Postgres → Data API → FastAPI → Browser</strong>The Data API can return an empty list when RLS hides a row. FastAPI maps an absent or inaccessible record to <code>404</code>. Reopen displays the stored snapshot, amounts, and dates.</li>
+        </ol>
+      </figure>
+    </div>
+    <div class="grid policy" aria-label="Database constraints on saved forecasts">
+      <div class="panel"><h3>Both records must have the same owner</h3><p><code>(collection_id, owner_id)</code> and <code>(prediction_id, owner_id)</code> reference the parent rows. Knowing another account’s forecast ID cannot create a valid link.</p></div>
+      <div class="panel"><h3>One link per collection and forecast</h3><p>The pair <code>(collection_id, prediction_id)</code> is the primary key. Deleting a collection removes its links. Deleting a forecast removes its links across collections.</p></div>
+    </div>
+  </section>
+
+  <footer class="caption">
+    <p class="sources">
+      <a href="../../backend/auth.py">Auth dependency</a>
+      <a href="../../backend/main.py">Session route</a>
+      <a href="../../backend/supabase.py">Database helpers</a>
+      <a href="../../supabase/migrations/20261129130000_create_private_collections.sql">Database migration</a>
+      <a href="https://github.com/youssefamouri-dev/scoutx/issues/1">Feature spec</a>
+    </p>
+    <p class="sources">
+      <a href="https://supabase.com/docs/guides/auth/jwts">Supabase JWT verification</a>
+      <a href="https://supabase.com/docs/guides/auth/sessions">Session lifecycle</a>
+      <a href="https://supabase.com/docs/reference/javascript/auth-signout">Sign-out scopes</a>
+      <a href="https://supabase.com/docs/guides/getting-started/api-keys">API keys and roles</a>
+      <a href="https://supabase.com/docs/guides/database/postgres/row-level-security">Row-level security</a>
+    </p>
+  </footer>
+</main>
+</body>
+</html>
