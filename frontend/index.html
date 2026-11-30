@@ -147,7 +147,7 @@
       <aside class="sidebar" aria-label="Workspace navigation">
         <a class="brand" href="/">Scout<span class="brand-x">X</span></a>
         <div class="sidebar-section"><div class="section-heading"><h2>Collections</h2><button type="button" disabled aria-label="Create collection" title="Coming soon">+</button></div><p>Your collections will appear here.</p><button class="sidebar-placeholder" disabled>Delete collection</button></div>
-        <div class="sidebar-section"><div class="section-heading"><h2>Recent predictions</h2></div><p>Your recent predictions will appear here.</p></div>
+        <div class="sidebar-section"><div class="section-heading"><h2>Recent predictions</h2></div><div id="history"></div><p id="history-status" role="status"></p><button id="load-history" class="history-action" hidden>Load more</button></div>
         <div class="sidebar-account">
           <span class="avatar" aria-hidden="true"></span>
           <span class="account-email"></span>
@@ -163,6 +163,7 @@
         <div class="app-top"><button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="mobile-nav">Menu</button><span>Workspace</span></div>
         <p id="api-session-notice" class="session-notice" role="status"></p>
         <div class="app-content"><h1>Your scouting workspace.</h1><p>Explore player values and keep your forecasts together.</p><div class="forecast-sheet workspace-forecast"><h2>Player forecast</h2></div></div>
+        <section id="prediction-page" class="app-content" hidden><a href="#workspace">Back to workspace</a><h1 tabindex="-1">Prediction details</h1><div class="forecast-sheet snapshot" id="prediction-detail"></div></section>
       </main>
     </div>
     <dialog aria-labelledby="auth-title">

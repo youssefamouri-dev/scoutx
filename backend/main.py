@@ -1,6 +1,7 @@
 from asyncio import to_thread
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 from uuid import UUID
 
 import httpx
@@ -12,11 +13,12 @@ from .auth import VerifiedSession
 from .catalog import CatalogPlayer, PlayerSnapshot
 from .collections import router as collections_router
 from .config import Settings
-from .forecast import CatalogForecast, baseline_catalog_forecast
+from .forecast import Forecast, ManualForecastRequest, baseline_forecast
 from .supabase import insert_forecast
 
 
 class CatalogForecastRequest(BaseModel):
+    source: Literal["catalog"] = "catalog"
     player_id: str | StrictInt
 
 
@@ -61,22 +63,29 @@ def search_players(
 
 
 @app.post("/api/predictions", status_code=201)
-async def create_catalog_forecast(
-    body: CatalogForecastRequest, request: Request, verified_session: VerifiedSession
-) -> CatalogForecast:
-    players: dict[str, PlayerSnapshot] = request.app.state.player_catalog
-    snapshot = players.get(str(body.player_id))
-    if snapshot is None:
-        raise HTTPException(status_code=404, detail="Player snapshot not found")
+async def create_forecast(
+    body: ManualForecastRequest | CatalogForecastRequest,
+    request: Request,
+    verified_session: VerifiedSession,
+) -> Forecast:
+    snapshot: PlayerSnapshot | ManualForecastRequest
+    if isinstance(body, CatalogForecastRequest):
+        players: dict[str, PlayerSnapshot] = request.app.state.player_catalog
+        selected = players.get(str(body.player_id))
+        if selected is None:
+            raise HTTPException(status_code=404, detail="Player snapshot not found")
+        snapshot = selected
+    else:
+        snapshot = body
 
     try:
         row = await insert_forecast(
             request.app.state.supabase_http,
             request.app.state.settings.supabase_secret_key,
             verified_session,
-            baseline_catalog_forecast(snapshot),
+            baseline_forecast(snapshot),
         )
-        return CatalogForecast.model_validate(row)
+        return Forecast.model_validate(row)
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="Forecast storage is unavailable") from None
     except ValueError:
