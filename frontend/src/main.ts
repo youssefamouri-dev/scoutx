@@ -51,7 +51,7 @@ const catalog: Player[] = [
 const money = new Intl.NumberFormat('en-IE', {
   style: 'currency',
   currency: 'EUR',
-  maximumFractionDigits: 0,
+  maximumFractionDigits: 2,
 })
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
@@ -59,7 +59,7 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 })
 
 function field(name: string, label: string, type = 'text', bounds = '') {
-  return `<label>${label}<input name="${name}" type="${type}" ${bounds}></label>`
+  return `<label><span>${label}</span><input name="${name}" type="${type}" ${bounds}></label>`
 }
 function stat(name: string, label: string) {
   return field(name, label, 'number', 'min="0" step="1"')
@@ -74,16 +74,17 @@ tool.innerHTML = `
   <p class="note sample-note">Sample catalog · Illustrative season-end values</p>
   <p class="note search-status" role="status"></p><div class="results"></div></section>
   <form id="manual" hidden>
+    <p class="note">Trained model under development</p>
     <fieldset><legend>Player profile</legend><div class="form-grid">
-    ${field('player', 'Player name')}${field('club', 'Club')}${field('competition', 'Competition')}
-    <label>Position<select name="position"><option value="">Select position</option><option>Goalkeeper</option><option>Defender</option><option>Midfielder</option><option>Forward</option></select></label>
+    ${field('player', 'Player name')}${field('club_name', 'Club')}${field('competition', 'Competition')}
+    <label><span>Position</span><select name="position"><option value="">Select position</option><option>Goalkeeper</option><option>Defender</option><option>Midfielder</option><option>Forward</option></select></label>
     ${field('age', 'Age', 'number', 'min="1" max="100"')}${field('nationality', 'Nationality')}
     </div></fieldset>
     <fieldset><legend>Season statistics</legend><div class="form-grid">
-    ${stat('appearances', 'Appearances')}${stat('minutes', 'Minutes played')}${stat('goals', 'Goals')}${stat('assists', 'Assists')}${stat('yellow', 'Yellow cards')}${stat('red', 'Red cards')}
+    ${stat('appearances', 'Appearances')}${stat('minutes_played', 'Minutes played')}${stat('goals', 'Goals')}${stat('assists', 'Assists')}${stat('yellow_cards', 'Yellow cards')}${stat('red_cards', 'Red cards')}
     </div></fieldset>
     <fieldset><legend>Season-end valuation</legend><div class="form-grid">
-    ${field('date', 'Snapshot date', 'date')}${field('value', 'Last market value (€)', 'number', 'min="0" step="1"')}
+    ${field('date', 'Snapshot date', 'date', 'required max="9999-06-30"')}${field('value', 'Last market value (€)', 'number', 'required min="0" step="any"')}
     </div></fieldset>
   </form>
   <div class="snapshot" aria-live="polite" hidden><span class="note">Last known market value</span>
@@ -103,7 +104,7 @@ let currentSession: Session | null = null
 let searchVersion = 0
 let forecastInputVersion = 0
 let forecastPending = false
-let forecastPlayerId: string | undefined
+let displayedId: string | undefined
 const generate = tool.querySelector<HTMLButtonElement>('.generate')!
 const message = document.createElement('p')
 message.className = 'note'
@@ -111,11 +112,12 @@ message.setAttribute('role', 'status')
 generate.before(message)
 
 function updateForecastState() {
-  snapshot.hidden = !manual.hidden || !forecastPlayerId || selected?.id !== forecastPlayerId
+  snapshot.hidden = !displayedId
   generate.disabled = forecastPending || !snapshot.hidden
 }
 
 function updateSnapshot() {
+  displayedId = undefined
   forecastInputVersion++
   updateForecastState()
   message.textContent = ''
@@ -236,7 +238,6 @@ const dialog = document.querySelector('dialog')!
 const draftKey = 'scoutx-forecast-draft'
 function resetForecast() {
   clearSearch()
-  forecastPlayerId = undefined
   selected = undefined
   query.value = ''
   manual.reset()
@@ -250,28 +251,40 @@ for (const trigger of document.querySelectorAll('button[data-auth]')) {
   })
 }
 generate.addEventListener('click', async () => {
-  if (generate.disabled) return
+  if (generate.disabled || (!manual.hidden && !manual.reportValidity())) return
   if (!currentSession) {
     sessionStorage.setItem(draftKey, JSON.stringify({ query: query.value, selected, custom: !manual.hidden, fields: Object.fromEntries(new FormData(manual)) }))
     dialog.showModal()
     return
   }
-  if (!manual.hidden) { message.textContent = 'Forecasts for entered data are not available yet. Choose a player from the catalog.'; return }
-  if (!selected?.id) { message.textContent = 'Select a player from the catalog to generate a forecast.'; return }
-  const playerId = selected.id
+  const fields = Object.fromEntries(new FormData(manual))
+  const details: Record<string, string | number> = {}
+  for (const input of manual.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
+    if (['player', 'date', 'value'].includes(input.name) || !input.value.trim()) continue
+    details[input.name] = input.type === 'number' ? Number(input.value) : input.value.trim()
+  }
+  if (manual.hidden && !selected?.id) {
+    message.textContent = 'Select a player from the catalog to generate a forecast.'
+    return
+  }
+  const owner = currentSession.user.id
+  const payload = manual.hidden ? { player_id: selected?.id } : {
+    source: 'manual', player_name: String(fields.player).trim() || null,
+    snapshot_date: fields.date, snapshot_value_eur: Number(fields.value), snapshot_details: details,
+  }
   const inputVersion = forecastInputVersion
   forecastPending = true
   updateForecastState()
   message.textContent = 'Generating forecast…'
   try {
-    const response = await fetch('/api/predictions', { method: 'POST', headers: { Authorization: `Bearer ${currentSession.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ player_id: playerId }) })
+    const response = await fetch('/api/predictions', { method: 'POST', headers: { Authorization: `Bearer ${currentSession.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
     if (!response.ok) throw new Error()
-    const forecast: { predicted_value_eur: number; player_name: string; snapshot_date: string; forecast_date: string } = await response.json()
+    const forecast: Forecast = await response.json()
+    if (currentSession?.user.id !== owner) return
+    void loadHistory(true)
     if (inputVersion !== forecastInputVersion) return
-    snapshot.querySelector('.value')!.textContent = money.format(forecast.predicted_value_eur)
-    snapshot.querySelector('.player-name')!.textContent = forecast.player_name
-    snapshot.querySelector('.dates')!.textContent = `Snapshot ${dateFormat.format(new Date(forecast.snapshot_date))} · Baseline for ${dateFormat.format(new Date(forecast.forecast_date))}`
-    forecastPlayerId = playerId
+    renderForecast(snapshot, forecast)
+    displayedId = forecast.id
     message.textContent = ''
   } catch {
     if (inputVersion === forecastInputVersion) {
@@ -332,7 +345,13 @@ async function checkApiSession(session: Session, signal: AbortSignal) {
 
 function renderSession(session: Session | null) {
   const wasSignedIn = !!currentSession
+  const ownerChanged = currentSession?.user.id !== session?.user.id
   currentSession = session
+  if (ownerChanged) {
+    resetForecast()
+    void loadHistory(true)
+    void openDetails()
+  }
   shell.hidden = !session
   sampleNote.hidden = !!session
   landing.forEach((element) => { element.hidden = !!session })
@@ -346,7 +365,8 @@ function renderSession(session: Session | null) {
           query.value = saved.query
           selected = saved.selected
           for (const [name, value] of Object.entries(saved.fields)) {
-            const input = manual.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null
+            const legacyNames: Record<string, string> = { club: 'club_name', minutes: 'minutes_played', yellow: 'yellow_cards', red: 'red_cards' }
+            const input = manual.elements.namedItem(legacyNames[name] ?? name) as HTMLInputElement | HTMLSelectElement | null
             if (input) input.value = value
           }
           setSource(saved.custom)
@@ -450,6 +470,138 @@ toggle.addEventListener('click', () => {
   toggle.setAttribute('aria-expanded', String(open))
   updateSidebarAccess()
 })
+type Forecast = {
+  id: string
+  player_name: string | null
+  source: 'catalog' | 'manual'
+  snapshot_details: Record<string, string | number | null>
+  snapshot_date: string
+  forecast_date: string
+  snapshot_value_eur: number
+  predicted_value_eur: number
+}
+
+function element(tag: string, text: string, className = '') {
+  const node = document.createElement(tag)
+  node.className = className
+  node.textContent = text
+  return node
+}
+
+function renderForecast(target: HTMLElement, forecast: Forecast) {
+  target.dataset.predictionId = forecast.id
+  target.replaceChildren(element('strong', forecast.player_name || 'Unnamed player', 'player-name'),
+    element('div', 'Forecast value', 'note'), element('div', money.format(forecast.predicted_value_eur), 'value'),
+    element('p', 'Forecast date · ' + dateFormat.format(new Date(forecast.forecast_date)), 'note'))
+  for (const group of manual.querySelectorAll('fieldset')) {
+    const list = document.createElement('dl')
+    for (const input of group.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
+      let label = input.labels![0].querySelector('span')!.textContent!
+      let value = forecast.snapshot_details[input.name]
+      if (input.name === 'player') value = forecast.player_name
+      if (input.name === 'nationality') value ??= forecast.snapshot_details.country_of_citizenship
+      if (input.name === 'date') value = dateFormat.format(new Date(forecast.snapshot_date))
+      if (input.name === 'value') {
+        label = forecast.source === 'manual' ? 'Entered value' : 'Last known value'
+        value = money.format(forecast.snapshot_value_eur)
+      }
+      const row = document.createElement('div')
+      row.append(element('dt', label), element('dd', String(value ?? 'Unavailable')))
+      list.append(row)
+    }
+    target.append(element('h3', group.querySelector('legend')!.textContent!), list)
+  }
+}
+
+const historyList = document.querySelector<HTMLElement>('#history')!
+const historyStatus = document.querySelector<HTMLElement>('#history-status')!
+const more = document.querySelector<HTMLButtonElement>('#load-history')!
+const predictionPage = document.querySelector<HTMLElement>('#prediction-page')!
+const detail = document.querySelector<HTMLElement>('#prediction-detail')!
+const workspace = shell.querySelector<HTMLElement>('.app-content')!
+let historyCursor: { created_at: string; id: string } | undefined
+let historyVersion = 0
+let detailVersion = 0
+
+async function openDetails() {
+  const version = ++detailVersion
+  const id = location.hash.match(/^#predictions\/([a-f0-9-]+)$/i)?.[1]
+  predictionPage.hidden = !(id && currentSession)
+  workspace.hidden = !predictionPage.hidden
+  detail.replaceChildren()
+  if (predictionPage.hidden || !supabase) return
+  shell.classList.remove('sidebar-open')
+  toggle.setAttribute('aria-expanded', 'false')
+  updateSidebarAccess()
+  predictionPage.querySelector('h1')!.focus()
+  detail.textContent = 'Loading prediction…'
+  const { data, error } = await supabase.from('predictions').select('*').eq('id', id).maybeSingle()
+  if (version !== detailVersion) return
+  if (error || !data) detail.textContent = error ? 'Could not load this prediction. Refresh to retry.' : 'This prediction is no longer available.'
+  else renderForecast(detail, data as Forecast)
+}
+window.addEventListener('hashchange', openDetails)
+
+function historyRow(record: Pick<Forecast, 'id' | 'player_name' | 'predicted_value_eur'>) {
+  const row = element('div', '', 'history-row')
+  const name = record.player_name || 'Unnamed player'
+  const link = document.createElement('a')
+  link.href = '#predictions/' + record.id
+  link.append(element('span', name), element('small', money.format(record.predicted_value_eur)))
+  const remove = document.createElement('button')
+  remove.setAttribute('aria-label', 'Delete prediction for ' + name)
+  remove.innerHTML = '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>'
+  remove.onclick = async () => {
+    if (!supabase || !confirm('Delete this prediction for ' + name + ' from history and any collections?')) return
+    const owner = currentSession?.user.id
+    remove.disabled = true
+    const { error } = await supabase.from('predictions').delete().eq('id', record.id)
+    if (owner !== currentSession?.user.id) return
+    if (error) {
+      historyStatus.textContent = 'Could not delete the prediction. Try again.'
+      remove.disabled = false
+      return
+    }
+    if (location.hash === link.hash) location.hash = 'workspace'
+    if (displayedId === record.id) updateSnapshot()
+    void loadHistory(true)
+  }
+  row.append(link, remove)
+  return row
+}
+
+async function loadHistory(reset = false) {
+  const version = ++historyVersion
+  if (reset) {
+    historyList.replaceChildren()
+    historyCursor = undefined
+  }
+  more.hidden = true
+  if (!currentSession || !supabase) return
+  historyStatus.textContent = 'Loading predictions…'
+  let request = supabase.from('predictions').select('id,created_at,player_name,predicted_value_eur')
+    .order('created_at', { ascending: false }).order('id').limit(16)
+  if (historyCursor) {
+    const { created_at, id } = historyCursor
+    request = request.or(`created_at.lt.${created_at},and(created_at.eq.${created_at},id.gt.${id})`)
+  }
+  const { data, error } = await request
+  if (version !== historyVersion) return
+  if (error) {
+    historyStatus.textContent = 'Could not load prediction history.'
+    more.textContent = 'Retry'
+    more.hidden = false
+    return
+  }
+  const page = data.slice(0, 15)
+  historyCursor = page.at(-1)
+  historyList.append(...page.map(historyRow))
+  historyStatus.textContent = historyList.childElementCount ? '' : 'Your recent predictions will appear here.'
+  more.textContent = 'Load more'
+  more.hidden = data.length <= 15
+}
+more.onclick = () => void loadHistory()
+
 if (supabase) {
   let restoring = true
   let sessionRemovedDuringRestore = false
