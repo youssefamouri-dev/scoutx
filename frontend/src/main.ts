@@ -277,7 +277,32 @@ generate.addEventListener('click', async () => {
   updateForecastState()
   message.textContent = 'Generating forecast…'
   try {
-    const response = await fetch('/api/predictions', { method: 'POST', headers: { Authorization: `Bearer ${currentSession.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    const submit = (token: string) => fetch('/api/predictions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const token = currentSession.access_token
+    let response = await submit(token)
+    if (response.status === 401 && supabase) {
+      if (inputVersion !== forecastInputVersion || currentSession?.user.id !== owner) return
+      const session = currentSession.access_token !== token
+        ? currentSession
+        : (await supabase.auth.refreshSession()).data.session
+      if (!currentSession && !session) {
+        restoreNotice.textContent = 'Your session ended. Sign in again to generate a forecast.'
+      }
+      if (inputVersion !== forecastInputVersion || currentSession?.user.id !== owner) return
+      if (session?.user.id === owner && session.access_token !== token) {
+        response = await submit(session.access_token)
+      }
+    }
+    if (response.status === 401) {
+      if (inputVersion === forecastInputVersion) {
+        message.textContent = 'ScoutX could not verify your session. Sign out and sign in again.'
+      }
+      return
+    }
     if (!response.ok) throw new Error()
     const forecast: Forecast = await response.json()
     if (currentSession?.user.id !== owner) return
