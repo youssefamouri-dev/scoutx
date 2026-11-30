@@ -105,7 +105,7 @@ A **route** is an HTTP method and path handled by a Python function. Your TypeSc
 | Search by name and pick a player | `GET /api/players?q=...` returns IDs and display details. Show all matches when a name is shared. |
 | Generate a catalog forecast | `POST /api/predictions` takes the selected ID and returns the persisted forecast with both EUR amounts and dates. |
 | Create, read, rename, and delete collections | `POST /api/collections`, `GET /api/collections`, `GET /api/collections/{id}`, `PATCH /api/collections/{id}`, `DELETE /api/collections/{id}` |
-| Add or remove a saved forecast | `POST /api/collections/{id}/items` takes `{ "prediction_id": 42 }`. `DELETE /api/collections/{id}/items/{prediction_id}` removes the link. |
+| Add or remove a saved forecast | `POST /api/collections/{id}/items` takes `{ "prediction_id": "<forecast UUID>" }`. `DELETE /api/collections/{id}/items/{prediction_id}` removes the link. |
 
 Use Pydantic models to validate the JSON the browser sends. FastAPI can show and test the API in `/docs` while you build the frontend. Use `401` when a protected route has no valid session and `404` for a collection or prediction outside the signed-in user’s records. [Pydantic validation](https://pydantic.dev/docs/validation/latest/get-started/) · [FastAPI interactive docs](https://fastapi.tiangolo.com/tutorial/first-steps/#interactive-api-docs)
 
@@ -164,6 +164,24 @@ Send `{"player_id":"418560"}` as JSON to `POST /api/predictions`. A successful r
 ```
 
 Search is case-insensitive and returns `[]` when there is no match. The keys inside `snapshot_details` depend on the data available for each player. The club comes from the dated valuation, and player attributes and international totals come from the player export. Use the returned forecast `id` when adding it to a collection. A missing or invalid session returns `401`. A player ID without a usable snapshot returns `404` from the forecast endpoint.
+
+### Collection API examples
+
+Send the Supabase session token as `Authorization: Bearer <access_token>` on every request. Send `Content-Type: application/json` when including a JSON body.
+
+| Action | Request | Success |
+| --- | --- | --- |
+| Create | `POST /api/collections` with `{"name":"Shortlist"}` | `201` with `{id, name, created_at}` |
+| List | `GET /api/collections` | `200` with an array of collection summaries. An empty list is `[]`. |
+| Open | `GET /api/collections/{collection_id}` | `200` with `{id, name, created_at, forecasts}`. An empty collection has `forecasts: []`. |
+| Rename | `PATCH /api/collections/{collection_id}` with `{"name":"Summer targets"}` | `200` with the updated summary |
+| Save | `POST /api/collections/{collection_id}/items` with `{"prediction_id":"e23f885c-4897-47ff-84ca-a7d41a15838f"}` | `204` with an empty body, including repeat saves |
+| Remove | `DELETE /api/collections/{collection_id}/items/{prediction_id}` | `204` with an empty body |
+| Delete | `DELETE /api/collections/{collection_id}` | `204` with an empty body |
+
+Use the UUID from the create response as `collection_id` and the persisted forecast's `id` as `prediction_id`. The `forecasts` array contains the saved forecast snapshots in the shape shown above. Manual forecasts can have null player IDs and names. Removing a link or deleting a collection preserves the original forecast and its links in other collections.
+
+Missing or inaccessible collections, forecasts, and links return `404` where applicable. Missing or invalid authentication returns `401`. Blank names and malformed UUIDs return `422`.
 
 ## What should I build first?
 

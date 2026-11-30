@@ -29,10 +29,29 @@ async def read_rows(
     *,
     params: dict[str, str] | None = None,
 ) -> list[dict[str, object]]:
-    response = await client.get(
+    return await request_user_rows(client, publishable_key, session, "GET", table, params=params)
+
+
+async def request_user_rows(
+    client: httpx.AsyncClient,
+    publishable_key: str,
+    session: SupabaseSession,
+    method: Literal["GET", "POST", "PATCH", "DELETE"],
+    table: UserTable,
+    *,
+    params: dict[str, str] | None = None,
+    body: dict[str, str] | None = None,
+    prefer: str | None = None,
+) -> list[dict[str, object]]:
+    headers = user_headers(publishable_key, session.access_token)
+    if prefer is not None:
+        headers["Prefer"] = prefer
+    response = await client.request(
+        method,
         f"rest/v1/{table}",
-        headers=user_headers(publishable_key, session.access_token),
+        headers=headers,
         params=params,
+        json=body,
     )
     response.raise_for_status()
     return _rows_adapter.validate_json(response.content)
