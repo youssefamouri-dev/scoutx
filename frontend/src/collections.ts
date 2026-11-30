@@ -191,11 +191,46 @@ export function setupCollections<F extends { id: string }>(
       const saved = new Set(forecasts.map(f => f.id))
       const draft = new Map(forecasts.map(f => [f.id, f]))
       const members = document.createElement('div')
-      const choices = document.createElement('div')
-      const draw = () => {
+      const search = document.createElement('input')
+      search.type = 'search'
+      const toolbar = document.createElement('div')
+      toolbar.className = 'collection-toolbar'
+      const available = new Map<string, F>()
+      let adding = false
+      let offset = 0
+      let complete = false
+      let loading = false
+      let failed = false
+      const add = button('Add predictions', () => {
+        adding = !adding
+        add.setAttribute('aria-expanded', String(adding))
+        add.textContent = adding ? 'View collection' : 'Add predictions'
+        search.value = ''
+        draw()
+        search.focus()
+        if (adding) void load()
+      })
+      add.setAttribute('aria-expanded', 'false')
+      add.className = 'collection-add'
+      toolbar.append(search, add)
+
+      function draw() {
+        search.placeholder = adding ? 'Search predictions to add' : 'Search this collection'
+        search.setAttribute('aria-label', search.placeholder)
+        const query = search.value.trim().toLocaleLowerCase()
         members.replaceChildren()
-        if (!draft.size) members.textContent = 'No predictions in this collection.'
-        for (const f of draft.values()) {
+        for (const f of (adding ? available : draft).values()) {
+          if (!label(f).toLocaleLowerCase().includes(query)) continue
+          if (adding) {
+            if (draft.has(f.id)) continue
+            members.append(button('Add ' + label(f), () => {
+              draft.set(f.id, f)
+              draw()
+              notice.textContent = 'Added ' + label(f) + '. Save changes to keep it.'
+              search.focus()
+            }))
+            continue
+          }
           const row = document.createElement('article')
           const details = document.createElement('details')
           const summary = document.createElement('summary')
@@ -204,35 +239,39 @@ export function setupCollections<F extends { id: string }>(
           stats.className = 'snapshot'
           details.addEventListener('toggle', () => { if (details.open && !stats.hasChildNodes()) render(stats, f) })
           details.append(summary, stats)
-          row.append(details, button('Remove', () => { draft.delete(f.id); draw(); choices.replaceChildren() }))
+          row.append(details, button('Remove', () => { draft.delete(f.id); draw(); search.focus() }))
           members.append(row)
         }
+        notice.textContent = ''
+        if (!members.childElementCount) {
+          if (adding && !complete) notice.textContent = 'Loading predictions\u2026'
+          else members.textContent = query ? 'No matching predictions.' : adding ? 'No more predictions to add.' : 'No predictions in this collection.'
+        }
+        if (adding && failed) notice.replaceChildren('Could not load predictions. ', button('Retry', load))
       }
-      const add = button('Add predictions', () => load(0))
-      async function load(offset: number) {
-        if (add.disabled) return
-        add.disabled = true
-        if (!offset) choices.replaceChildren()
-        notice.textContent = 'Loading predictions…'
+
+      async function load() {
+        if (loading || complete) return
+        loading = true
+        failed = false
+        draw()
         try {
-          const records = await page(offset)
-          if (!active()) return
-          choices.querySelector('.next-page')?.remove()
-          for (const f of records.filter(f => !draft.has(f.id))) {
-            const choice = button('Add ' + label(f), () => { draft.set(f.id, f); choice.remove(); draw() })
-            choices.append(choice)
+          while (active() && adding && !complete) {
+            const records = await page(offset)
+            if (!active()) return
+            for (const f of records) available.set(f.id, f)
+            offset += records.length
+            complete = records.length < 50
+            if (adding) draw()
           }
-          if (records.length === 50) {
-            const next = button('Load more predictions', () => load(offset + 50))
-            next.className = 'next-page'
-            choices.append(next)
-          }
-          notice.textContent = choices.childElementCount ? '' : 'No more predictions to add.'
-        } catch { if (active()) notice.textContent = 'Could not load predictions. Select Add predictions to retry.' }
-        finally { add.disabled = false }
+        } catch {
+          failed = true
+          if (active() && adding) draw()
+        } finally { loading = false }
       }
+      search.oninput = draw
       draw()
-      body.append(members, add, choices, button('Save changes', () => submit(async () => {
+      body.append(toolbar, members, button('Save changes', () => submit(async () => {
         for (const id of [...saved]) {
           if (!active()) return
           if (draft.has(id)) continue

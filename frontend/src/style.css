@@ -932,3 +932,25 @@ body.focus {
 .collection-body article > button { font-size: .85rem; }
 .collection-body > div > button { display: block; width: 100%; margin-block: 4px; }
 .collection-dialog [role=status]:not(:empty) { margin-top: 14px; }
+
+.collection-body .collection-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 8px;
+}
+.collection-body .collection-toolbar .collection-add {
+  margin: 0;
+  min-height: 44px;
+  background: var(--green);
+  color: #182007;
+  border-color: transparent;
+  font-weight: 700;
+  text-align: center;
+}
+.collection-add[aria-expanded=false]::before { content: '+' / ''; margin-inline-end: 6px; }
+.collection-toolbar .collection-add:hover { background: #dbff81; }
+@media (max-width: 480px) {
+  .collection-body .collection-toolbar { grid-template-columns: 1fr; }
+  .collection-toolbar .collection-add { grid-row: 1; }
+}
