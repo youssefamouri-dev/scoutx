@@ -6,6 +6,7 @@ type Player = {
   club: string
   position: string
   value: number
+  id?: string
 }
 
 // Illustrative season-end records for the local catalog.
@@ -47,7 +48,6 @@ const catalog: Player[] = [
     value: 40000000,
   },
 ]
-const snapshotDate = '2025-06-30'
 const money = new Intl.NumberFormat('en-IE', {
   style: 'currency',
   currency: 'EUR',
@@ -96,29 +96,26 @@ const results = tool.querySelector<HTMLElement>('.results')!
 const snapshot = tool.querySelector<HTMLElement>('.snapshot')!
 const sourceButtons = tool.querySelectorAll<HTMLButtonElement>('.tabs button')
 let selected: Player | undefined
+let currentSession: Session | null = null
+let searchVersion = 0
+let forecastInputVersion = 0
+let forecastPending = false
+let forecastPlayerId: string | undefined
+const generate = tool.querySelector<HTMLButtonElement>('.generate')!
+const message = document.createElement('p')
+message.className = 'note'
+message.setAttribute('role', 'status')
+generate.before(message)
 
-function baselineDate(date: Date) {
-  const lastDay = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 7, 0),
-  )
-  lastDay.setUTCDate(Math.min(date.getUTCDate(), lastDay.getUTCDate()))
-  return lastDay
+function updateForecastState() {
+  snapshot.hidden = !manual.hidden || !forecastPlayerId || selected?.id !== forecastPlayerId
+  generate.disabled = forecastPending || !snapshot.hidden
 }
 
 function updateSnapshot() {
-  const custom = !manual.hidden
-  const data = new FormData(manual)
-  const amount = custom ? String(data.get('value') ?? '') : selected?.value
-  snapshot.hidden = amount === undefined || amount === '' || Number(amount) < 0
-  if (snapshot.hidden) return
-  const date = new Date(custom ? String(data.get('date')) : snapshotDate)
-  snapshot.querySelector('.value')!.textContent = money.format(Number(amount))
-  snapshot.querySelector('.player-name')!.textContent = custom
-    ? String(data.get('player'))
-    : selected!.name
-  snapshot.querySelector('.dates')!.textContent = Number.isNaN(date.getTime())
-    ? 'Enter a snapshot date to see the six-month horizon.'
-    : `Snapshot ${dateFormat.format(date)} · Baseline for ${dateFormat.format(baselineDate(date))} assumes the same value.`
+  forecastInputVersion++
+  updateForecastState()
+  message.textContent = ''
 }
 
 function setSource(custom: boolean) {
@@ -137,6 +134,7 @@ function normalize(value: string) {
     .trim()
 }
 function selectPlayer(player: Player) {
+  searchVersion++
   selected = player
   query.value = player.name
   results.replaceChildren()
@@ -158,7 +156,35 @@ for (const link of document.querySelectorAll<HTMLButtonElement>(
   if (player) link.addEventListener('click', () => openRecord(player))
 }
 
-function showPlayers() {
+async function showPlayers() {
+  const version = ++searchVersion
+  if (currentSession && query.value.trim()) {
+    try {
+      const response = await fetch(`/api/players?q=${encodeURIComponent(query.value.trim())}`, { headers: { Authorization: `Bearer ${currentSession.access_token}` } })
+      if (!response.ok) throw new Error()
+      const players: { player_id: string; player_name: string; snapshot_details: Record<string, string> }[] = await response.json()
+      if (version !== searchVersion) return
+      if (selected && !selected.id) {
+        const match = players.find((player) => player.player_name === selected?.name)
+        if (match) selected.id = match.player_id
+      }
+      results.replaceChildren()
+      for (const player of players.slice(0, 20)) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        const detail = document.createElement('small')
+        detail.textContent = [player.snapshot_details.club_name, player.snapshot_details.position].filter(Boolean).join(' · ')
+        button.append(player.player_name, detail)
+        button.addEventListener('click', () => selectPlayer({ id: player.player_id, name: player.player_name, club: '', position: '', value: 0 }))
+        results.append(button)
+      }
+      if (!players.length) message.textContent = 'No matching players found.'
+    } catch {
+      if (version === searchVersion) message.textContent = 'Could not search players. Please try again.'
+    }
+    return
+  }
+  if (currentSession) { results.replaceChildren(); return }
   const matches = catalog.filter((player) =>
     normalize(player.name).includes(normalize(query.value)),
   )
@@ -189,18 +215,65 @@ query.addEventListener('input', () => {
   showPlayers()
 })
 sourceButtons.forEach((button, index) =>
-  button.addEventListener('click', () => setSource(index === 1)),
+  button.addEventListener('click', () => {
+    if (button.getAttribute('aria-pressed') !== 'true') setSource(index === 1)
+  }),
 )
 manual.addEventListener('input', updateSnapshot)
 manual.addEventListener('submit', (event) => event.preventDefault())
 showPlayers()
 
 const dialog = document.querySelector('dialog')!
-for (const trigger of document.querySelectorAll(
-  'button[data-auth], .generate',
-)) {
-  trigger.addEventListener('click', () => dialog.showModal())
+const draftKey = 'scoutx-forecast-draft'
+function resetForecast() {
+  searchVersion++
+  forecastPlayerId = undefined
+  selected = undefined
+  query.value = ''
+  manual.reset()
+  setSource(false)
+  results.replaceChildren()
 }
+for (const trigger of document.querySelectorAll('button[data-auth]')) {
+  trigger.addEventListener('click', () => {
+    sessionStorage.removeItem(draftKey)
+    resetForecast()
+    dialog.showModal()
+  })
+}
+generate.addEventListener('click', async () => {
+  if (generate.disabled) return
+  if (!currentSession) {
+    sessionStorage.setItem(draftKey, JSON.stringify({ query: query.value, selected, custom: !manual.hidden, fields: Object.fromEntries(new FormData(manual)) }))
+    dialog.showModal()
+    return
+  }
+  if (!manual.hidden) { message.textContent = 'Forecasts for entered data are not available yet. Choose a player from the catalog.'; return }
+  if (!selected?.id) { message.textContent = 'Select a player from the catalog to generate a forecast.'; return }
+  const playerId = selected.id
+  const inputVersion = forecastInputVersion
+  forecastPending = true
+  updateForecastState()
+  message.textContent = 'Generating forecast…'
+  try {
+    const response = await fetch('/api/predictions', { method: 'POST', headers: { Authorization: `Bearer ${currentSession.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ player_id: playerId }) })
+    if (!response.ok) throw new Error()
+    const forecast: { predicted_value_eur: number; player_name: string; snapshot_date: string; forecast_date: string } = await response.json()
+    if (inputVersion !== forecastInputVersion) return
+    snapshot.querySelector('.value')!.textContent = money.format(forecast.predicted_value_eur)
+    snapshot.querySelector('.player-name')!.textContent = forecast.player_name
+    snapshot.querySelector('.dates')!.textContent = `Snapshot ${dateFormat.format(new Date(forecast.snapshot_date))} · Baseline for ${dateFormat.format(new Date(forecast.forecast_date))}`
+    forecastPlayerId = playerId
+    message.textContent = ''
+  } catch {
+    if (inputVersion === forecastInputVersion) {
+      message.textContent = 'Could not generate the forecast. Please try again.'
+    }
+  } finally {
+    forecastPending = false
+    updateForecastState()
+  }
+})
 dialog.querySelector('.close')!.addEventListener('click', () => dialog.close())
 dialog.addEventListener('click', (event) => {
   if (event.target !== dialog) return
@@ -250,14 +323,37 @@ async function checkApiSession(session: Session, signal: AbortSignal) {
 }
 
 function renderSession(session: Session | null) {
+  const wasSignedIn = !!currentSession
+  currentSession = session
   shell.hidden = !session
   landing.forEach((element) => { element.hidden = !!session })
   if (session) {
+    if (!wasSignedIn) {
+      const draft = sessionStorage.getItem(draftKey)
+      resetForecast()
+      if (draft) {
+        try {
+          const saved = JSON.parse(draft) as { query: string; selected?: Player; custom: boolean; fields: Record<string, string> }
+          query.value = saved.query
+          selected = saved.selected
+          for (const [name, value] of Object.entries(saved.fields)) {
+            const input = manual.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null
+            if (input) input.value = value
+          }
+          setSource(saved.custom)
+        } catch { resetForecast() }
+        sessionStorage.removeItem(draftKey)
+      }
+      void showPlayers()
+    }
+    shell.querySelector('.workspace-forecast')!.append(tool)
     restoreNotice.textContent = ''
     shell.querySelector('.account-email')!.textContent = session.user.email ?? 'Account'
     shell.querySelector('.avatar')!.textContent = (session.user.email ?? 'A').slice(0, 1).toUpperCase()
     if (dialog.open) dialog.close()
   } else {
+    document.querySelector('.forecast-sheet')!.append(tool)
+    if (wasSignedIn) { resetForecast(); void showPlayers() }
     setAccountActionsOpen(false)
   }
   if (session?.access_token === checkedToken) return
