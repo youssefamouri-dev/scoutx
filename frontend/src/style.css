@@ -778,3 +778,41 @@ body.focus {
     padding-inline: 8px;
   }
 }
+#auth-form { display: grid; gap: 15px; margin-top: 24px; }
+#auth-form .auth-actions { margin-top: 0; flex-wrap: wrap; }
+#auth-message { color: #d5e3c9; font-size: 0.9rem; }
+#auth-message:empty { display: none; }
+#app-shell { min-height: 100dvh; display: flex; background: #101310; }
+.sidebar { width: 270px; flex: 0 0 270px; min-height: 100dvh; display: flex; flex-direction: column; padding: 24px 16px 16px; background: #1b201c; border-right: 1px solid #343d35; }
+.sidebar .brand { padding: 0 10px; color: #f5f6f1; }
+.sidebar .brand-x { color: #c5ff38; }
+.sidebar-section { margin-top: 48px; padding: 0 10px; }
+.section-heading { display: flex; justify-content: space-between; align-items: center; }
+.section-heading h2 { font-size: 0.87rem; letter-spacing: 0; }
+.section-heading button { background: none; border: 0; font-size: 1.35rem; }
+.sidebar-section p { margin-top: 14px; color: #b3bbb4; font-size: 0.85rem; line-height: 1.5; }
+.sidebar-placeholder { border: 0; padding: 0; margin-top: 12px; background: none; font-size: 0.8rem; }
+.sidebar button:disabled { color: #9ba69c; cursor: not-allowed; }
+.account-menu { position: relative; margin-top: auto; padding: 14px 0 0; border-color: #39423a; }
+.account-menu summary { display: flex; align-items: center; gap: 10px; list-style: none; overflow: hidden; }
+.account-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: #14200d; background: #c5ff38; font-weight: bold; }
+.account-menu button { width: 100%; text-align: left; margin-top: 12px; padding: 10px; background: #303a31; border: 0; border-radius: 5px; }
+.app-main { flex: 1; min-width: 0; }
+.app-top { height: 68px; display: flex; align-items: center; gap: 16px; padding: 0 32px; border-bottom: 1px solid #303730; color: #b3bbb4; font-size: 0.9rem; }
+.app-content { max-width: 900px; margin: 0 auto; padding: clamp(50px, 10vw, 130px) 32px; }
+.app-content h1 { font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.05; letter-spacing: -0.04em; }
+.app-content > p { margin-top: 18px; color: #b3bbb4; }
+.workspace-empty { margin-top: 70px; padding: 28px 0; border-top: 1px solid #39423a; }
+.workspace-empty h2 { font-size: 1.25rem; letter-spacing: 0; }
+.workspace-empty p { margin-top: 8px; color: #b3bbb4; }
+.sidebar-toggle { display: none; background: transparent; color: inherit; border: 1px solid #59645a; border-radius: 4px; padding: 6px 10px; }
+@media (max-width: 740px) {
+  .sidebar { position: fixed; z-index: 5; left: 0; top: 0; bottom: 0; transform: translateX(-100%); transition: transform 180ms ease-out; }
+  .sidebar-open .sidebar { transform: translateX(0); }
+  .sidebar-toggle { display: block; position: relative; z-index: 6; }
+  .sidebar-open .sidebar-toggle { position: fixed; top: 16px; left: 190px; background: #303a31; }
+  .app-top { padding-inline: 20px; }
+  .app-content { padding-inline: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }

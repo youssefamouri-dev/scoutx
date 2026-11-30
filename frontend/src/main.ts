@@ -1,3 +1,6 @@
+import { supabase } from './supabase'
+import type { Session } from '@supabase/supabase-js'
+
 type Player = {
   name: string
   club: string
@@ -210,3 +213,64 @@ dialog.addEventListener('click', (event) => {
   )
     dialog.close()
 })
+
+
+const shell = document.querySelector<HTMLElement>('#app-shell')!
+const landing = [document.querySelector<HTMLElement>('body > header')!, document.querySelector<HTMLElement>('body > main')!, document.querySelector<HTMLElement>('body > footer')!]
+const authForm = document.querySelector<HTMLFormElement>('#auth-form')!
+const authMessage = document.querySelector<HTMLElement>('#auth-message')!
+const authSwitch = document.querySelector<HTMLButtonElement>('#auth-switch')!
+const authSubmit = authForm.querySelector<HTMLButtonElement>('[type=submit]')!
+let signingUp = false
+
+function renderSession(session: Session | null) {
+  shell.hidden = !session
+  landing.forEach((element) => { element.hidden = !!session })
+  if (session) {
+    shell.querySelector('.account-email')!.textContent = session.user.email ?? 'Account'
+    shell.querySelector('.avatar')!.textContent = (session.user.email ?? 'A').slice(0, 1).toUpperCase()
+    if (dialog.open) dialog.close()
+  }
+}
+authSwitch.addEventListener('click', () => {
+  signingUp = !signingUp
+  document.querySelector('#auth-title')!.textContent = signingUp ? 'Create your account' : 'Sign in to ScoutX'
+  authSubmit.textContent = signingUp ? 'Sign up' : 'Sign in'
+  authSwitch.textContent = signingUp ? 'Already have an account? Sign in' : 'Create account'
+  authForm.querySelector<HTMLInputElement>('[name=password]')!.autocomplete = signingUp ? 'new-password' : 'current-password'
+  authMessage.textContent = ''
+})
+authForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  if (!supabase) { authMessage.textContent = 'Sign-in is unavailable. Configure Supabase in the frontend environment.'; return }
+  const data = new FormData(authForm)
+  const credentials = { email: String(data.get('email')).trim(), password: String(data.get('password')) }
+  authSubmit.disabled = true
+  authMessage.textContent = 'Please wait?'
+  try {
+    const result = signingUp ? await supabase.auth.signUp(credentials) : await supabase.auth.signInWithPassword(credentials)
+    if (result.error) authMessage.textContent = result.error.message
+    else if (!result.data.session) authMessage.textContent = 'Check your email to confirm your account, then sign in.'
+    else authMessage.textContent = ''
+  } catch { authMessage.textContent = 'Could not reach the authentication service. Please try again.' }
+  finally { authSubmit.disabled = false }
+})
+document.querySelector('#sign-out')!.addEventListener('click', async () => {
+  if (!supabase) return
+  const { error } = await supabase.auth.signOut()
+  if (error) { authMessage.textContent = `Could not sign out: ${error.message}`; dialog.showModal() }
+})
+const toggle = document.querySelector<HTMLButtonElement>('.sidebar-toggle')!
+toggle.setAttribute('aria-controls', 'workspace-sidebar')
+shell.querySelector('.sidebar')!.id = 'workspace-sidebar'
+toggle.addEventListener('click', () => {
+  const open = shell.classList.toggle('sidebar-open')
+  toggle.setAttribute('aria-expanded', String(open))
+})
+if (supabase) {
+  supabase.auth.onAuthStateChange((_event, session) => renderSession(session))
+  supabase.auth.getSession().then(({ data, error }) => {
+    if (error) { authMessage.textContent = `Session could not be restored: ${error.message}`; return }
+    renderSession(data.session)
+  }).catch(() => { authMessage.textContent = 'Session could not be restored. Please sign in again.' })
+}

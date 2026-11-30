@@ -142,14 +142,25 @@
     <footer>
       <a class="brand" href="/">ScoutX</a><a href="#top">Back to top ↑</a>
     </footer>
+    <div id="app-shell" hidden>
+      <aside class="sidebar" aria-label="Workspace navigation">
+        <a class="brand" href="/">Scout<span class="brand-x">X</span></a>
+        <div class="sidebar-section"><div class="section-heading"><h2>Collections</h2><button type="button" disabled aria-label="Create collection" title="Coming soon">+</button></div><p>Your collections will appear here.</p><button class="sidebar-placeholder" disabled>Delete collection</button></div>
+        <div class="sidebar-section"><div class="section-heading"><h2>Recent predictions</h2></div><p>Your recent predictions will appear here.</p></div>
+        <details class="account-menu"><summary><span class="avatar" aria-hidden="true"></span><span class="account-email"></span></summary><button type="button" id="sign-out">Sign out</button></details>
+      </aside>
+      <main class="app-main"><div class="app-top"><button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="mobile-nav">Menu</button><span>Workspace</span></div><div class="app-content"><h1>Your scouting workspace.</h1><p>Explore player values and keep your forecasts together.</p><div class="workspace-empty"><h2>Ready to explore?</h2><p>Your predictions and collections will appear here as you build them.</p></div></div></main>
+    </div>
     <dialog aria-labelledby="auth-title">
       <button class="close" aria-label="Close sign-in prompt">×</button>
       <h2 id="auth-title">Sign in to ScoutX</h2>
       <p>Sign in or create an account to generate a forecast.</p>
-      <div class="auth-actions">
-        <button type="button" class="cta">Sign in</button
-        ><button class="outline" type="button">Sign up</button>
-      </div>
+      <form id="auth-form">
+        <label>Email<input name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required minlength="6"></label>
+        <p id="auth-message" role="status" aria-live="polite"></p>
+        <div class="auth-actions"><button type="submit" class="cta">Sign in</button><button class="outline" id="auth-switch" type="button">Create account</button></div>
+      </form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
