@@ -1,13 +1,14 @@
 from collections.abc import AsyncIterator
-from datetime import date, datetime
-from typing import Annotated, Literal, NamedTuple
+from datetime import datetime
+from typing import Annotated, NamedTuple
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, JsonValue, StringConstraints
+from pydantic import BaseModel, StringConstraints
 
 from .auth import SupabaseSession, VerifiedSession
+from .forecast import Forecast
 from .supabase import read_rows, request_user_rows
 
 
@@ -29,25 +30,12 @@ class Collection(BaseModel):
     created_at: datetime
 
 
-class SavedForecast(BaseModel):
-    id: UUID
-    source: Literal["catalog", "manual"]
-    player_id: str | None
-    player_name: str | None
-    snapshot_details: dict[str, JsonValue]
-    snapshot_date: date
-    forecast_date: date
-    snapshot_value_eur: int | float
-    predicted_value_eur: int | float
-    model_version: str
-
-
 class CollectionDetails(Collection):
-    forecasts: list[SavedForecast]
+    forecasts: list[Forecast]
 
 
 class CollectionItemRow(BaseModel):
-    predictions: SavedForecast
+    predictions: Forecast
 
 
 class CollectionWithItems(Collection):
@@ -115,13 +103,13 @@ async def list_collections(storage: Storage) -> list[Collection]:
 
 @router.get("/{collection_id}")
 async def open_collection(collection_id: UUID, storage: Storage) -> CollectionDetails:
-    forecast_fields = ",".join(SavedForecast.model_fields)
+    forecast_fields = ",".join(Forecast.model_fields)
     params = {
         "id": f"eq.{collection_id}",
         "select": f"{COLLECTION_FIELDS},collection_items(predictions({forecast_fields}))",
         "collection_items.order": "created_at.desc,prediction_id.asc",
     }
-    forecasts: list[SavedForecast] = []
+    forecasts: list[Forecast] = []
     while True:
         rows = await read_rows(
             *storage,

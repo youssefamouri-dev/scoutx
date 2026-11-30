@@ -104,6 +104,7 @@ A **route** is an HTTP method and path handled by a Python function. Your TypeSc
 | Sign up, sign in, sign out | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` |
 | Search by name and pick a player | `GET /api/players?q=...` returns IDs and display details. Show all matches when a name is shared. |
 | Generate a catalog forecast | `POST /api/predictions` takes the selected ID and returns the persisted forecast with both EUR amounts and dates. |
+| Generate a manual forecast | `POST /api/predictions` takes `source: "manual"`, the snapshot date and starting EUR value, and any entered player details. |
 | Create, read, rename, and delete collections | `POST /api/collections`, `GET /api/collections`, `GET /api/collections/{id}`, `PATCH /api/collections/{id}`, `DELETE /api/collections/{id}` |
 | Add or remove a saved forecast | `POST /api/collections/{id}/items` takes `{ "prediction_id": "<forecast UUID>" }`. `DELETE /api/collections/{id}/items/{prediction_id}` removes the link. |
 
@@ -164,6 +165,63 @@ Send `{"player_id":"418560"}` as JSON to `POST /api/predictions`. A successful r
 ```
 
 Search is case-insensitive and returns `[]` when there is no match. The keys inside `snapshot_details` depend on the data available for each player. The club comes from the dated valuation, and player attributes and international totals come from the player export. Use the returned forecast `id` when adding it to a collection. A missing or invalid session returns `401`. A player ID without a usable snapshot returns `404` from the forecast endpoint.
+
+### Manual forecast API example
+
+Send this JSON to `POST /api/predictions` with `Content-Type: application/json` and `Authorization: Bearer <access_token>`.
+
+```json
+{
+  "source": "manual",
+  "player_name": "Alex Example",
+  "snapshot_date": "2025-08-31",
+  "snapshot_value_eur": 1250000.50,
+  "snapshot_details": {
+    "club_name": "Example FC",
+    "competition": "Example League",
+    "position": "Forward",
+    "age": 22,
+    "nationality": "Tunisian",
+    "appearances": 18,
+    "minutes_played": 1260,
+    "goals": 7,
+    "assists": 3,
+    "yellow_cards": 2,
+    "red_cards": 0
+  }
+}
+```
+
+A successful request returns `201` with the saved forecast. The response below uses an example UUID.
+
+```json
+{
+  "id": "e23f885c-4897-47ff-84ca-a7d41a15838f",
+  "source": "manual",
+  "player_id": null,
+  "player_name": "Alex Example",
+  "snapshot_date": "2025-08-31",
+  "snapshot_value_eur": 1250000.5,
+  "forecast_date": "2026-02-28",
+  "predicted_value_eur": 1250000.5,
+  "model_version": "baseline-v1",
+  "snapshot_details": {
+    "club_name": "Example FC",
+    "competition": "Example League",
+    "position": "Forward",
+    "age": 22,
+    "nationality": "Tunisian",
+    "appearances": 18,
+    "minutes_played": 1260,
+    "goals": 7,
+    "assists": 3,
+    "yellow_cards": 2,
+    "red_cards": 0
+  }
+}
+```
+
+Omit blank optional fields. Send age as a whole number from 1 through 100 and season statistics as nonnegative whole numbers. Send the starting EUR value as a nonnegative JSON number. Use `YYYY-MM-DD` for the snapshot date. For example, changing `snapshot_value_eur` to `-1` returns `422` with a `detail` entry for `snapshot_value_eur`. Missing or invalid authentication returns `401`. Pass the successful response to the shared forecast view and use its `id` to save it to a collection.
 
 ### Collection API examples
 
