@@ -1,13 +1,156 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090b0a" />
+    <title>ScoutX · Football player valuations</title>
+    <meta
+      name="description"
+      content="Explore player market values and build a six-month baseline using season-end data or your own scouting research."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
-    <div id="app"></div>
+  <body class="focus" id="top">
+    <a class="skip" href="#workspace">Skip to player forecast</a>
+    <header>
+      <a class="brand" href="/" aria-label="ScoutX home"
+        ><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span
+        >Scout<span class="brand-x">X</span></a
+      >
+      <nav aria-label="Page navigation">
+        <a href="#results">Model results</a><a href="#teams">Teams</a
+        ><a href="#workspace">Forecast ↓</a
+        ><button class="auth-link" data-auth>Sign in ↗</button>
+      </nav>
+    </header>
+    <main>
+      <section class="player-cover" aria-labelledby="player-title">
+        <img
+          class="portrait"
+          src="/src/assets/guler.webp"
+          fetchpriority="high"
+          alt="An AI-generated campaign portrait of Arda Güler in a white football shirt"
+        />
+        <div class="player-role">
+          <i aria-hidden="true"></i> Midfielder
+          <span>Türkiye / Real Madrid</span>
+        </div>
+        <h1 id="player-title">
+          <span>Arda</span> Güler<span class="point">.</span>
+        </h1>
+        <div class="ticket">
+          <div class="ticket-top">
+            <span>Player snapshot</span><span class="sample">Sample</span>
+          </div>
+          <p class="ticket-value">€45<span>m</span></p>
+          <p class="ticket-date">Market value · 30 June 2025</p>
+          <button data-player="Arda Güler">Open player file <b>↗</b></button>
+        </div>
+      </section>
+      <div class="cover-strip">
+        <span>Player Focus <b>/</b> ScoutX</span
+        ><a href="#workspace">Explore a six-month valuation <b>↓</b></a>
+      </div>
+      <section id="results" class="research">
+        <div>
+          <h2>How close was <br />the model?</h2>
+          <p>
+            We tested a Lasso model against a simple benchmark: carrying the
+            last known market value forward six months.
+          </p>
+          <details>
+            <summary>Read the test method</summary>
+            <p>
+              ScoutX selected Lasso using validation error, then fitted it on
+              the training and validation data. The figures shown are mean
+              absolute errors on held-out test snapshots. Lower is better.
+            </p>
+          </details>
+        </div>
+        <figure class="benchmark">
+          <figcaption>
+            Mean absolute error on held-out test snapshots
+          </figcaption>
+          <div class="bench-line">
+            <span>Trained model</span><strong>€1.81m</strong>
+          </div>
+          <div class="bench-meter"><i></i></div>
+          <div class="bench-line">
+            <span>Last-value baseline</span><strong>€1.86m</strong>
+          </div>
+          <div class="bench-meter base"><i></i></div>
+          <p>Offline evaluation · ScoutX training notebook, Phase 5</p>
+        </figure>
+      </section>
+      <section id="workspace" class="forecast-zone">
+        <div class="forecast-intro">
+          <h2>Call the<br />next six<span>.</span></h2>
+          <p>
+            Pick a player or bring your own season statistics. Preview the last
+            market value carried forward six months.
+          </p>
+          <div class="horizon">
+            <span>Season end</span><i aria-hidden="true"></i
+            ><span>+6 months</span>
+          </div>
+        </div>
+        <div class="forecast-sheet">
+          <h3>Player forecast</h3>
+          <div id="tool"></div>
+        </div>
+      </section>
+      <section id="teams" class="teams">
+        <div class="team-heading">
+          <h2>From the <br />scouting room.</h2>
+          <p>
+            Demo testimonials using real club names. The quotes are fictional.
+          </p>
+        </div>
+        <div class="voices">
+          <figure>
+            <blockquote>
+              “I can start with the player’s name and see the date behind the
+              price before our shortlist meeting.”
+            </blockquote>
+            <figcaption>
+              <span class="crest" aria-hidden="true">B</span
+              ><span>FC Barcelona<small>Recruitment team</small></span>
+            </figcaption>
+          </figure>
+          <figure>
+            <blockquote>
+              “When a player is missing from the catalog, we can still bring our
+              own season notes into the discussion.”
+            </blockquote>
+            <figcaption>
+              <span class="crest second" aria-hidden="true">R</span
+              ><span>Real Madrid<small>Scouting department</small></span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section class="partners" aria-labelledby="partners-title">
+        <div>
+          <h2 id="partners-title">Partner showcase</h2>
+          <p>Illustrative partnerships for this demo.</p>
+        </div>
+        <div class="wordmarks"><b>Wyscout</b><b>StatsBomb</b><b>Opta</b></div>
+      </section>
+    </main>
+    <footer>
+      <a class="brand" href="/">ScoutX</a><a href="#top">Back to top ↑</a>
+    </footer>
+    <dialog aria-labelledby="auth-title">
+      <button class="close" aria-label="Close sign-in prompt">×</button>
+      <h2 id="auth-title">Sign in to ScoutX</h2>
+      <p>Sign in or create an account to generate a forecast.</p>
+      <div class="auth-actions">
+        <button type="button" class="cta">Sign in</button
+        ><button class="outline" type="button">Sign up</button>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
