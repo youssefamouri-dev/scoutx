@@ -148,7 +148,16 @@
         <a class="brand" href="/">Scout<span class="brand-x">X</span></a>
         <div class="sidebar-section"><div class="section-heading"><h2>Collections</h2><button type="button" disabled aria-label="Create collection" title="Coming soon">+</button></div><p>Your collections will appear here.</p><button class="sidebar-placeholder" disabled>Delete collection</button></div>
         <div class="sidebar-section"><div class="section-heading"><h2>Recent predictions</h2></div><p>Your recent predictions will appear here.</p></div>
-        <details class="account-menu"><summary><span class="avatar" aria-hidden="true"></span><span class="account-email"></span></summary><button type="button" id="sign-out">Sign out</button></details>
+        <div class="sidebar-account">
+          <span class="avatar" aria-hidden="true"></span>
+          <span class="account-email"></span>
+          <button type="button" id="account-actions-toggle" aria-label="Account actions" aria-expanded="false" aria-controls="account-actions">
+            <span class="account-dots" aria-hidden="true"></span>
+          </button>
+          <div id="account-actions" hidden>
+            <button type="button" id="sign-out">Sign out</button>
+          </div>
+        </div>
       </aside>
       <main class="app-main">
         <div class="app-top"><button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="mobile-nav">Menu</button><span>Workspace</span></div>

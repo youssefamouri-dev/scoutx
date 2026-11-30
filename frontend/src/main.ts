@@ -223,6 +223,8 @@ const authSwitch = document.querySelector<HTMLButtonElement>('#auth-switch')!
 const authSubmit = authForm.querySelector<HTMLButtonElement>('[type=submit]')!
 const restoreNotice = document.querySelector<HTMLElement>('#restore-notice')!
 const apiSessionNotice = document.querySelector<HTMLElement>('#api-session-notice')!
+const accountActionsToggle = document.querySelector<HTMLButtonElement>('#account-actions-toggle')!
+const accountActions = document.querySelector<HTMLElement>('#account-actions')!
 let signingUp = false
 let checkedToken: string | undefined
 let sessionCheck: AbortController | undefined
@@ -255,6 +257,8 @@ function renderSession(session: Session | null) {
     shell.querySelector('.account-email')!.textContent = session.user.email ?? 'Account'
     shell.querySelector('.avatar')!.textContent = (session.user.email ?? 'A').slice(0, 1).toUpperCase()
     if (dialog.open) dialog.close()
+  } else {
+    setAccountActionsOpen(false)
   }
   if (session?.access_token === checkedToken) return
   checkedToken = session?.access_token
@@ -275,18 +279,51 @@ authSwitch.addEventListener('click', () => {
 })
 authForm.addEventListener('submit', async (event) => {
   event.preventDefault()
+  if (authSubmit.disabled) return
   if (!supabase) { authMessage.textContent = 'Sign-in is unavailable. Configure Supabase in the frontend environment.'; return }
   const data = new FormData(authForm)
   const credentials = { email: String(data.get('email')).trim(), password: String(data.get('password')) }
   authSubmit.disabled = true
+  authSwitch.disabled = true
   authMessage.textContent = 'Please wait?'
   try {
     const result = signingUp ? await supabase.auth.signUp(credentials) : await supabase.auth.signInWithPassword(credentials)
-    if (result.error) authMessage.textContent = result.error.message
+    if (result.error) {
+      const { code, message } = result.error
+      if (signingUp && code === 'email_address_not_authorized') {
+        authMessage.textContent = 'ScoutX can’t send a confirmation email to this address yet. Contact the ScoutX team for help signing up.'
+      } else if (signingUp && code === 'email_address_invalid') {
+        authMessage.textContent = 'This email address was rejected. Check the full address for typos and try again.'
+      } else if (signingUp && code === 'over_email_send_rate_limit') {
+        authMessage.textContent = 'ScoutX has reached its email sending limit. Please try signing up again later.'
+      } else {
+        authMessage.textContent = message
+      }
+    }
     else if (!result.data.session) authMessage.textContent = 'Check your email to confirm your account, then sign in.'
     else authMessage.textContent = ''
   } catch { authMessage.textContent = 'Could not reach the authentication service. Please try again.' }
-  finally { authSubmit.disabled = false }
+  finally {
+    authSubmit.disabled = false
+    authSwitch.disabled = false
+  }
+})
+function setAccountActionsOpen(open: boolean) {
+  accountActions.hidden = !open
+  accountActionsToggle.setAttribute('aria-expanded', String(open))
+}
+
+accountActionsToggle.addEventListener('click', () => setAccountActionsOpen(accountActions.hasAttribute('hidden')))
+document.addEventListener('click', (event) => {
+  if (accountActions.hidden) return
+  if (event.composedPath().includes(accountActionsToggle) ||
+      event.composedPath().includes(accountActions)) return
+  setAccountActionsOpen(false)
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || accountActions.hidden) return
+  setAccountActionsOpen(false)
+  accountActionsToggle.focus()
 })
 document.querySelector('#sign-out')!.addEventListener('click', async () => {
   if (!supabase) return

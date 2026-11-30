@@ -800,11 +800,57 @@ body.focus {
 .sidebar-section p { margin-top: 14px; color: #b3bbb4; font-size: 0.85rem; line-height: 1.5; }
 .sidebar-placeholder { border: 0; padding: 0; margin-top: 12px; background: none; font-size: 0.8rem; }
 .sidebar button:disabled { color: #9ba69c; cursor: not-allowed; }
-.account-menu { position: relative; margin-top: auto; padding: 14px 0 0; border-color: #39423a; }
-.account-menu summary { display: flex; align-items: center; gap: 10px; list-style: none; overflow: hidden; }
-.account-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-account {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid #39423a;
+}
+.account-email { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: #14200d; background: #c5ff38; font-weight: bold; }
-.account-menu button { width: 100%; text-align: left; margin-top: 12px; padding: 10px; background: #303a31; border: 0; border-radius: 5px; }
+#account-actions-toggle {
+  display: grid;
+  flex: 0 0 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+#account-actions-toggle:hover,
+#account-actions-toggle[aria-expanded='true'],
+#sign-out:hover {
+  background: #303a31;
+}
+.account-dots {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: -6px 0 currentColor, 6px 0 currentColor;
+}
+#account-actions {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--panel);
+}
+#sign-out {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+}
 .app-main { flex: 1; min-width: 0; }
 .app-top { height: 68px; display: flex; align-items: center; gap: 16px; padding: 0 32px; border-bottom: 1px solid #303730; color: #b3bbb4; font-size: 0.9rem; }
 .app-content { max-width: 900px; margin: 0 auto; padding: clamp(50px, 10vw, 130px) 32px; }
