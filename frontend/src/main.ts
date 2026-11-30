@@ -1,3 +1,4 @@
+import { setupCollections, actionMenu, button } from './collections'
 import { supabase } from './supabase'
 import type { Session } from '@supabase/supabase-js'
 
@@ -373,6 +374,7 @@ function renderSession(session: Session | null) {
   const ownerChanged = currentSession?.user.id !== session?.user.id
   currentSession = session
   if (ownerChanged) {
+    collections.reset()
     resetForecast()
     void loadHistory(true)
     void openDetails()
@@ -518,6 +520,7 @@ function renderForecast(target: HTMLElement, forecast: Forecast) {
   target.replaceChildren(element('strong', forecast.player_name || 'Unnamed player', 'player-name'),
     element('div', 'Forecast value', 'note'), element('div', money.format(forecast.predicted_value_eur), 'value'),
     element('p', 'Forecast date · ' + dateFormat.format(new Date(forecast.forecast_date)), 'note'))
+  if (target === snapshot || target === detail) target.append(button('Add to collection', () => collections.pick(forecast.id)))
   for (const group of manual.querySelectorAll('fieldset')) {
     const list = document.createElement('dl')
     for (const input of group.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
@@ -533,6 +536,17 @@ function renderForecast(target: HTMLElement, forecast: Forecast) {
       const row = document.createElement('div')
       row.append(element('dt', label), element('dd', String(value ?? 'Unavailable')))
       list.append(row)
+    }
+    if (group.querySelector('[name="position"]')) {
+      const catalogFields = { sub_position: 'Sub-position', foot: 'Preferred foot', height_in_cm: 'Height (cm)',
+        international_caps: 'International caps', international_goals: 'International goals' }
+      for (const [key, label] of Object.entries(catalogFields)) {
+        const value = forecast.snapshot_details[key]
+        if (value == null) continue
+        const row = document.createElement('div')
+        row.append(element('dt', label), element('dd', String(value)))
+        list.append(row)
+      }
     }
     target.append(element('h3', group.querySelector('legend')!.textContent!), list)
   }
@@ -574,8 +588,7 @@ function historyRow(record: Pick<Forecast, 'id' | 'player_name' | 'predicted_val
   link.href = '#predictions/' + record.id
   link.append(element('span', name), element('small', money.format(record.predicted_value_eur)))
   const remove = document.createElement('button')
-  remove.setAttribute('aria-label', 'Delete prediction for ' + name)
-  remove.innerHTML = '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>'
+  remove.textContent = 'Delete prediction'
   remove.onclick = async () => {
     if (!supabase || !confirm('Delete this prediction for ' + name + ' from history and any collections?')) return
     const owner = currentSession?.user.id
@@ -591,7 +604,7 @@ function historyRow(record: Pick<Forecast, 'id' | 'player_name' | 'predicted_val
     if (displayedId === record.id) updateSnapshot()
     void loadHistory(true)
   }
-  row.append(link, remove)
+  row.append(link, actionMenu(name, [button('Add to collection', () => collections.pick(record.id)), remove]))
   return row
 }
 
@@ -626,6 +639,13 @@ async function loadHistory(reset = false) {
   more.hidden = data.length <= 15
 }
 more.onclick = () => void loadHistory()
+
+const collections = setupCollections(() => currentSession, renderForecast, async (offset) => {
+  const { data, error } = await supabase!.from('predictions').select('*')
+    .order('created_at', { ascending: false }).order('id').range(offset, offset + 49)
+  if (error) throw error
+  return data as Forecast[]
+}, (forecast) => (forecast.player_name || 'Unnamed player') + ' \u00b7 ' + money.format(forecast.predicted_value_eur))
 
 if (supabase) {
   let restoring = true
