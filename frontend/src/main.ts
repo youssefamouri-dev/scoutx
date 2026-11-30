@@ -221,15 +221,48 @@ const authForm = document.querySelector<HTMLFormElement>('#auth-form')!
 const authMessage = document.querySelector<HTMLElement>('#auth-message')!
 const authSwitch = document.querySelector<HTMLButtonElement>('#auth-switch')!
 const authSubmit = authForm.querySelector<HTMLButtonElement>('[type=submit]')!
+const restoreNotice = document.querySelector<HTMLElement>('#restore-notice')!
+const apiSessionNotice = document.querySelector<HTMLElement>('#api-session-notice')!
 let signingUp = false
+let checkedToken: string | undefined
+let sessionCheck: AbortController | undefined
+
+async function checkApiSession(session: Session, signal: AbortSignal) {
+  let message = ''
+  try {
+    const response = await fetch('/api/session', {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: 'no-store',
+      redirect: 'error',
+      signal,
+    })
+    if (response.status === 401 || response.status === 403) {
+      message = 'ScoutX could not verify your session. Sign out and sign in again.'
+    } else if (!response.ok || (await response.json()).account_id !== session.user.id) {
+      message = 'ScoutX could not check your session. Refresh the page to try again.'
+    }
+  } catch {
+    message = 'ScoutX could not check your session. Refresh the page to try again.'
+  }
+  if (!signal.aborted) apiSessionNotice.textContent = message
+}
 
 function renderSession(session: Session | null) {
   shell.hidden = !session
   landing.forEach((element) => { element.hidden = !!session })
   if (session) {
+    restoreNotice.textContent = ''
     shell.querySelector('.account-email')!.textContent = session.user.email ?? 'Account'
     shell.querySelector('.avatar')!.textContent = (session.user.email ?? 'A').slice(0, 1).toUpperCase()
     if (dialog.open) dialog.close()
+  }
+  if (session?.access_token === checkedToken) return
+  checkedToken = session?.access_token
+  sessionCheck?.abort()
+  apiSessionNotice.textContent = ''
+  if (session) {
+    sessionCheck = new AbortController()
+    void checkApiSession(session, sessionCheck.signal)
   }
 }
 authSwitch.addEventListener('click', () => {
@@ -276,9 +309,26 @@ toggle.addEventListener('click', () => {
   updateSidebarAccess()
 })
 if (supabase) {
-  supabase.auth.onAuthStateChange((_event, session) => renderSession(session))
-  supabase.auth.getSession().then(({ data, error }) => {
-    if (error) { authMessage.textContent = `Session could not be restored: ${error.message}`; return }
-    renderSession(data.session)
-  }).catch(() => { authMessage.textContent = 'Session could not be restored. Please sign in again.' })
+  let restoring = true
+  let sessionRemovedDuringRestore = false
+  let sessionReceivedDuringRestore = false
+  const restoreError = 'We could not restore your ScoutX session. Please sign in again.'
+
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'INITIAL_SESSION') return
+    if (restoring && event === 'SIGNED_OUT') sessionRemovedDuringRestore = true
+    if (restoring) sessionReceivedDuringRestore = !!session
+    renderSession(session)
+  })
+
+  void supabase.auth.getSession().then(({ data, error }) => {
+    if (sessionReceivedDuringRestore) return
+    if (error || (sessionRemovedDuringRestore && !data.session)) {
+      restoreNotice.textContent = restoreError
+    } else {
+      renderSession(data.session)
+    }
+  }).catch(() => {
+    if (!sessionReceivedDuringRestore) restoreNotice.textContent = restoreError
+  }).finally(() => { restoring = false })
 }

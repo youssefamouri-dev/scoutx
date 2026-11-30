@@ -26,6 +26,7 @@
       </nav>
     </header>
     <main>
+      <p id="restore-notice" class="session-notice" role="status"></p>
       <section class="player-cover" aria-labelledby="player-title">
         <img
           class="portrait"
@@ -149,7 +150,11 @@
         <div class="sidebar-section"><div class="section-heading"><h2>Recent predictions</h2></div><p>Your recent predictions will appear here.</p></div>
         <details class="account-menu"><summary><span class="avatar" aria-hidden="true"></span><span class="account-email"></span></summary><button type="button" id="sign-out">Sign out</button></details>
       </aside>
-      <main class="app-main"><div class="app-top"><button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="mobile-nav">Menu</button><span>Workspace</span></div><div class="app-content"><h1>Your scouting workspace.</h1><p>Explore player values and keep your forecasts together.</p><div class="workspace-empty"><h2>Ready to explore?</h2><p>Your predictions and collections will appear here as you build them.</p></div></div></main>
+      <main class="app-main">
+        <div class="app-top"><button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="mobile-nav">Menu</button><span>Workspace</span></div>
+        <p id="api-session-notice" class="session-notice" role="status"></p>
+        <div class="app-content"><h1>Your scouting workspace.</h1><p>Explore player values and keep your forecasts together.</p><div class="workspace-empty"><h2>Ready to explore?</h2><p>Your predictions and collections will appear here as you build them.</p></div></div>
+      </main>
     </div>
     <dialog aria-labelledby="auth-title">
       <button class="close" aria-label="Close sign-in prompt">×</button>

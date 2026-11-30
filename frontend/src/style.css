@@ -782,6 +782,13 @@ body.focus {
 #auth-form .auth-actions { margin-top: 0; flex-wrap: wrap; }
 #auth-message { color: #d5e3c9; font-size: 0.9rem; }
 #auth-message:empty { display: none; }
+.session-notice:not(:empty) {
+  padding: 12px clamp(20px, 4.5vw, 84px);
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
 #app-shell { min-height: 100dvh; display: flex; background: #101310; }
 .sidebar { width: 270px; flex: 0 0 270px; min-height: 100dvh; display: flex; flex-direction: column; padding: 24px 16px 16px; background: #1b201c; border-right: 1px solid #343d35; }
 .sidebar .brand { padding: 0 10px; color: #f5f6f1; }
