@@ -263,9 +263,17 @@ document.querySelector('#sign-out')!.addEventListener('click', async () => {
 const toggle = document.querySelector<HTMLButtonElement>('.sidebar-toggle')!
 toggle.setAttribute('aria-controls', 'workspace-sidebar')
 shell.querySelector('.sidebar')!.id = 'workspace-sidebar'
+const sidebar = shell.querySelector<HTMLElement>('.sidebar')!
+const mobileSidebar = window.matchMedia('(max-width: 740px)')
+function updateSidebarAccess() {
+  sidebar.inert = mobileSidebar.matches && !shell.classList.contains('sidebar-open')
+}
+mobileSidebar.addEventListener('change', updateSidebarAccess)
+updateSidebarAccess()
 toggle.addEventListener('click', () => {
   const open = shell.classList.toggle('sidebar-open')
   toggle.setAttribute('aria-expanded', String(open))
+  updateSidebarAccess()
 })
 if (supabase) {
   supabase.auth.onAuthStateChange((_event, session) => renderSession(session))
