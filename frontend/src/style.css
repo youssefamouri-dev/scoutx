@@ -199,6 +199,9 @@ select {
 #lookup > .note {
   margin: 7px 0 12px;
 }
+#lookup > .search-status:empty {
+  margin: 0;
+}
 .results {
   display: grid;
 }

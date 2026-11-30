@@ -71,7 +71,8 @@ tool.innerHTML = `
     <button type="button" aria-controls="manual" aria-pressed="false">Enter own data</button>
   </div>
   <section id="lookup"><label>Search by player name<input id="query" type="search" autocomplete="off" placeholder="Search players"></label>
-  <p class="note">Sample catalog · Illustrative season-end values</p><div class="results"></div></section>
+  <p class="note sample-note">Sample catalog · Illustrative season-end values</p>
+  <p class="note search-status" role="status"></p><div class="results"></div></section>
   <form id="manual" hidden>
     <fieldset><legend>Player profile</legend><div class="form-grid">
     ${field('player', 'Player name')}${field('club', 'Club')}${field('competition', 'Competition')}
@@ -93,6 +94,8 @@ const lookup = tool.querySelector<HTMLElement>('#lookup')!
 const manual = tool.querySelector<HTMLFormElement>('#manual')!
 const query = tool.querySelector<HTMLInputElement>('#query')!
 const results = tool.querySelector<HTMLElement>('.results')!
+const sampleNote = tool.querySelector<HTMLElement>('.sample-note')!
+const searchStatus = tool.querySelector<HTMLElement>('.search-status')!
 const snapshot = tool.querySelector<HTMLElement>('.snapshot')!
 const sourceButtons = tool.querySelectorAll<HTMLButtonElement>('.tabs button')
 let selected: Player | undefined
@@ -133,11 +136,15 @@ function normalize(value: string) {
     .toLowerCase()
     .trim()
 }
+function clearSearch() {
+  searchStatus.textContent = ''
+  results.replaceChildren()
+  return ++searchVersion
+}
 function selectPlayer(player: Player) {
-  searchVersion++
+  clearSearch()
   selected = player
   query.value = player.name
-  results.replaceChildren()
   setSource(false)
   query.focus()
 }
@@ -157,10 +164,13 @@ for (const link of document.querySelectorAll<HTMLButtonElement>(
 }
 
 async function showPlayers() {
-  const version = ++searchVersion
-  if (currentSession && query.value.trim()) {
+  const version = clearSearch()
+  const term = query.value.trim()
+  if (currentSession) {
+    if (!term) return
+    searchStatus.textContent = 'Searching players…'
     try {
-      const response = await fetch(`/api/players?q=${encodeURIComponent(query.value.trim())}`, { headers: { Authorization: `Bearer ${currentSession.access_token}` } })
+      const response = await fetch(`/api/players?q=${encodeURIComponent(term)}`, { headers: { Authorization: `Bearer ${currentSession.access_token}` } })
       if (!response.ok) throw new Error()
       const players: { player_id: string; player_name: string; snapshot_details: Record<string, string> }[] = await response.json()
       if (version !== searchVersion) return
@@ -168,27 +178,26 @@ async function showPlayers() {
         const match = players.find((player) => player.player_name === selected?.name)
         if (match) selected.id = match.player_id
       }
-      results.replaceChildren()
-      for (const player of players.slice(0, 20)) {
+      const matches = document.createDocumentFragment()
+      for (const player of players) {
         const button = document.createElement('button')
         button.type = 'button'
         const detail = document.createElement('small')
         detail.textContent = [player.snapshot_details.club_name, player.snapshot_details.position].filter(Boolean).join(' · ')
         button.append(player.player_name, detail)
         button.addEventListener('click', () => selectPlayer({ id: player.player_id, name: player.player_name, club: '', position: '', value: 0 }))
-        results.append(button)
+        matches.append(button)
       }
-      if (!players.length) message.textContent = 'No matching players found.'
+      results.append(matches)
+      searchStatus.textContent = players.length ? '' : 'No matching players found.'
     } catch {
-      if (version === searchVersion) message.textContent = 'Could not search players. Please try again.'
+      if (version === searchVersion) searchStatus.textContent = 'Could not search players. Please try again.'
     }
     return
   }
-  if (currentSession) { results.replaceChildren(); return }
   const matches = catalog.filter((player) =>
-    normalize(player.name).includes(normalize(query.value)),
+    normalize(player.name).includes(normalize(term)),
   )
-  results.replaceChildren()
   for (const player of matches) {
     const button = document.createElement('button')
     const detail = document.createElement('small')
@@ -226,13 +235,12 @@ showPlayers()
 const dialog = document.querySelector('dialog')!
 const draftKey = 'scoutx-forecast-draft'
 function resetForecast() {
-  searchVersion++
+  clearSearch()
   forecastPlayerId = undefined
   selected = undefined
   query.value = ''
   manual.reset()
   setSource(false)
-  results.replaceChildren()
 }
 for (const trigger of document.querySelectorAll('button[data-auth]')) {
   trigger.addEventListener('click', () => {
@@ -326,6 +334,7 @@ function renderSession(session: Session | null) {
   const wasSignedIn = !!currentSession
   currentSession = session
   shell.hidden = !session
+  sampleNote.hidden = !!session
   landing.forEach((element) => { element.hidden = !!session })
   if (session) {
     if (!wasSignedIn) {
