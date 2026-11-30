@@ -575,7 +575,8 @@ body.focus {
   border-top: 6px solid #fff;
   box-shadow: 5px 8px 18px #00000029;
 }
-.forecast-sheet h3 {
+.forecast-sheet h3,
+.forecast-sheet h2 {
   font-size: clamp(24px, 2.4vw, 40px);
   letter-spacing: -0.05em;
   font-weight: 600;
@@ -588,6 +589,11 @@ body.focus {
 }
 .forecast-sheet .generate {
   width: 100%;
+}
+.forecast-sheet .generate:disabled {
+  opacity: 0.6;
+  cursor: default;
+  filter: none;
 }
 .forecast-sheet .results button:hover {
   background: #242c25;
@@ -789,11 +795,26 @@ body.focus {
   color: var(--ink);
   font-size: 0.9rem;
 }
-#app-shell { min-height: 100dvh; display: flex; background: #101310; }
-.sidebar { width: 270px; flex: 0 0 270px; min-height: 100dvh; display: flex; flex-direction: column; padding: 24px 16px 16px; background: #1b201c; border-right: 1px solid #343d35; }
+#app-shell {
+  height: 100dvh;
+  display: flex;
+  overflow: clip;
+  background: #101310;
+}
+.sidebar {
+  width: 270px;
+  flex: 0 0 270px;
+  max-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  padding: 24px 16px 16px;
+  background: #1b201c;
+  border-right: 1px solid #343d35;
+}
 .sidebar .brand { padding: 0 10px; color: #f5f6f1; }
 .sidebar .brand-x { color: #c5ff38; }
-.sidebar-section { margin-top: 48px; padding: 0 10px; }
+.sidebar-section { margin-top: clamp(12px, calc(20dvh - 48px), 48px); padding: 0 10px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; }
 .section-heading h2 { font-size: 0.87rem; letter-spacing: 0; }
 .section-heading button { background: none; border: 0; font-size: 1.35rem; }
@@ -851,7 +872,12 @@ body.focus {
   background: transparent;
   text-align: left;
 }
-.app-main { flex: 1; min-width: 0; }
+.app-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
 .app-top { height: 68px; display: flex; align-items: center; gap: 16px; padding: 0 32px; border-bottom: 1px solid #303730; color: #b3bbb4; font-size: 0.9rem; }
 .app-content { max-width: 900px; margin: 0 auto; padding: clamp(50px, 10vw, 130px) 32px; }
 .app-content h1 { font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.05; letter-spacing: -0.04em; }
