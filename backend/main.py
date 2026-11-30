@@ -10,6 +10,7 @@ from pydantic import BaseModel, StrictInt
 from . import catalog
 from .auth import VerifiedSession
 from .catalog import CatalogPlayer, PlayerSnapshot
+from .collections import router as collections_router
 from .config import Settings
 from .forecast import CatalogForecast, baseline_catalog_forecast
 from .supabase import insert_forecast
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="ScoutX API", lifespan=lifespan)
+app.include_router(collections_router)
 
 
 @app.get("/api/health")
