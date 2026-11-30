@@ -103,11 +103,67 @@ A **route** is an HTTP method and path handled by a Python function. Your TypeSc
 | --- | --- |
 | Sign up, sign in, sign out | `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout` |
 | Search by name and pick a player | `GET /api/players?q=...` returns IDs and display details. Show all matches when a name is shared. |
-| Generate a forecast | `POST /api/predictions` takes `{ "player_id": 123 }`. It returns a prediction ID, an amount in EUR, the snapshot date, and the approximate forecast date. |
+| Generate a catalog forecast | `POST /api/predictions` takes the selected ID and returns the persisted forecast with both EUR amounts and dates. |
 | Create, read, rename, and delete collections | `POST /api/collections`, `GET /api/collections`, `GET /api/collections/{id}`, `PATCH /api/collections/{id}`, `DELETE /api/collections/{id}` |
 | Add or remove a saved forecast | `POST /api/collections/{id}/items` takes `{ "prediction_id": 42 }`. `DELETE /api/collections/{id}/items/{prediction_id}` removes the link. |
 
 Use Pydantic models to validate the JSON the browser sends. FastAPI can show and test the API in `/docs` while you build the frontend. Use `401` when a protected route has no valid session and `404` for a collection or prediction outside the signed-in user’s records. [Pydantic validation](https://pydantic.dev/docs/validation/latest/get-started/) · [FastAPI interactive docs](https://fastapi.tiangolo.com/tutorial/first-steps/#interactive-api-docs)
+
+### Catalog API examples
+
+Send `Authorization: Bearer <access_token>` on both requests. Use the Supabase session’s access token.
+
+`GET /api/players?q=Erling%20Haaland` returns `200` with an array.
+
+```json
+[
+  {
+    "player_id": "418560",
+    "player_name": "Erling Haaland",
+    "snapshot_date": "2026-06-03",
+    "snapshot_details": {
+      "club_name": "Manchester City",
+      "position": "Attack",
+      "sub_position": "Centre-Forward",
+      "country_of_citizenship": "Norway",
+      "foot": "left",
+      "image_url": "https://img.a.transfermarkt.technology/portrait/header/418560-1709108116.png?lm=1",
+      "height_in_cm": 195,
+      "international_caps": 54,
+      "international_goals": 62
+    }
+  }
+]
+```
+
+Send `{"player_id":"418560"}` as JSON to `POST /api/predictions`. A successful request returns `201` with the persisted forecast. This example uses a placeholder forecast ID.
+
+```json
+{
+  "id": "e23f885c-4897-47ff-84ca-a7d41a15838f",
+  "source": "catalog",
+  "model_version": "baseline-v1",
+  "player_id": "418560",
+  "player_name": "Erling Haaland",
+  "snapshot_date": "2026-06-03",
+  "snapshot_value_eur": 200000000,
+  "forecast_date": "2026-12-03",
+  "predicted_value_eur": 200000000,
+  "snapshot_details": {
+    "club_name": "Manchester City",
+    "position": "Attack",
+    "sub_position": "Centre-Forward",
+    "country_of_citizenship": "Norway",
+    "foot": "left",
+    "image_url": "https://img.a.transfermarkt.technology/portrait/header/418560-1709108116.png?lm=1",
+    "height_in_cm": 195,
+    "international_caps": 54,
+    "international_goals": 62
+  }
+}
+```
+
+Search is case-insensitive and returns `[]` when there is no match. The keys inside `snapshot_details` depend on the data available for each player. The club comes from the dated valuation, and player attributes and international totals come from the player export. Use the returned forecast `id` when adding it to a collection. A missing or invalid session returns `401`. A player ID without a usable snapshot returns `404` from the forecast endpoint.
 
 ## What should I build first?
 
