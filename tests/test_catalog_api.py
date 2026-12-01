@@ -76,6 +76,26 @@ class PlayerSearchTests(IsolatedAsyncioTestCase):
 
 
 class CatalogForecastTests(IsolatedAsyncioTestCase):
+    async def test_yamal_forecast_includes_age_and_domestic_competition_at_snapshot(self) -> None:
+        def supabase(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/auth/v1/user":
+                return auth_only(request)
+            self.assertEqual(request.url.path, "/rest/v1/predictions")
+            return httpx.Response(201, json=[{"id": FORECAST_ID, **json.loads(request.content)}])
+
+        async with api(supabase) as client:
+            response = await client.post(
+                "/api/predictions", json={"player_id": "937958"}, headers=AUTHORIZATION
+            )
+
+        self.assertEqual(response.status_code, 201)
+        forecast = response.json()
+        self.assertEqual(forecast["snapshot_date"], "2026-06-05")
+        details = forecast["snapshot_details"]
+        self.assertEqual(details["age"], 18)
+        self.assertEqual(details["competition"], "La Liga")
+        self.assertNotIn("goals", details)
+
     async def test_selected_player_persists_owned_baseline_forecast_with_month_end_rollover(self) -> None:
         def supabase(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/auth/v1/user":

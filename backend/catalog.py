@@ -1,5 +1,5 @@
 import csv
-from datetime import date
+from datetime import date, datetime
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -8,6 +8,13 @@ from pydantic import BaseModel
 
 
 DATA_DIR = Path(__file__).with_name("data")
+DOMESTIC_COMPETITION_NAMES = {
+    "ES1": "La Liga",
+    "FR1": "Ligue 1",
+    "GB1": "Premier League",
+    "IT1": "Serie A",
+    "L1": "Bundesliga",
+}
 
 
 class CatalogPlayer(BaseModel):
@@ -25,6 +32,18 @@ class _Valuation(NamedTuple):
     date: date
     value_eur: int
     club_name: str
+    competition_id: str
+
+
+def _age_at_snapshot(birth_date: str, snapshot_date: date) -> int | None:
+    try:
+        birthday = datetime.fromisoformat(birth_date).date()
+    except ValueError:
+        return None
+    if birthday > snapshot_date:
+        return None
+    before_birthday = (snapshot_date.month, snapshot_date.day) < (birthday.month, birthday.day)
+    return snapshot_date.year - birthday.year - int(before_birthday)
 
 
 @cache
@@ -51,7 +70,10 @@ def load_catalog(data_dir: Path) -> dict[str, PlayerSnapshot]:
             if value < 0 or (previous and snapshot_date <= previous.date):
                 continue
             latest[player_id] = _Valuation(
-                snapshot_date, value, (row.get("current_club_name") or "").strip()
+                snapshot_date,
+                value,
+                (row.get("current_club_name") or "").strip(),
+                (row.get("player_club_domestic_competition_id") or "").strip(),
             )
 
     ordered_ids = sorted(
@@ -64,6 +86,13 @@ def load_catalog(data_dir: Path) -> dict[str, PlayerSnapshot]:
         details: dict[str, str | int] = {}
         if valuation.club_name and valuation.club_name.casefold() != "unknown":
             details["club_name"] = valuation.club_name
+        if valuation.competition_id and valuation.competition_id.casefold() != "unknown":
+            details["competition"] = DOMESTIC_COMPETITION_NAMES.get(
+                valuation.competition_id, valuation.competition_id
+            )
+        age = _age_at_snapshot((player.get("date_of_birth") or "").strip(), valuation.date)
+        if age is not None:
+            details["age"] = age
         for field in ("position", "sub_position", "country_of_citizenship", "foot", "image_url"):
             text = (player.get(field) or "").strip()
             if text:
