@@ -75,17 +75,17 @@ tool.innerHTML = `
   <p class="note sample-note">Sample catalog · Illustrative season-end values</p>
   <p class="note search-status" role="status"></p><div class="results"></div></section>
   <form id="manual" hidden>
-    <p class="note">Trained model under development</p>
+    <p class="note">The model estimates the market value about six months after the snapshot date. Fields you leave empty are filled from typical values.</p>
     <fieldset><legend>Player profile</legend><div class="form-grid">
     ${field('player', 'Player name')}${field('club_name', 'Club')}${field('competition', 'Competition')}
-    <label><span>Position</span><select name="position"><option value="">Select position</option><option>Goalkeeper</option><option>Defender</option><option>Midfielder</option><option>Forward</option></select></label>
+    <label><span>Position</span><select name="position"><option value="">Select position</option><option>Goalkeeper</option><option>Defence</option><option>Midfield</option><option>Attack</option></select></label>
     ${field('age', 'Age', 'number', 'min="1" max="100"')}${field('nationality', 'Nationality')}
     </div></fieldset>
     <fieldset><legend>Season statistics</legend><div class="form-grid">
     ${stat('appearances', 'Appearances')}${stat('minutes_played', 'Minutes played')}${stat('goals', 'Goals')}${stat('assists', 'Assists')}${stat('yellow_cards', 'Yellow cards')}${stat('red_cards', 'Red cards')}
     </div></fieldset>
     <fieldset><legend>Season-end valuation</legend><div class="form-grid">
-    ${field('date', 'Snapshot date', 'date', 'required max="9999-06-30"')}${field('value', 'Last market value (€)', 'number', 'required min="0" step="any"')}
+    ${field('date', 'Snapshot date', 'date', 'required max="9999-06-30"')}${field('value', 'Last market value (€)', 'number', 'required min="0" step="any"')}${field('previous_market_value', 'Previous market value (€)', 'number', 'min="0" step="any"')}
     </div></fieldset>
   </form>
   <div class="snapshot" aria-live="polite" hidden><span class="note">Last known market value</span>

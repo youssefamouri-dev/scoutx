@@ -24,19 +24,20 @@ MANUAL_SNAPSHOT = {
         "assists": 3,
         "yellow_cards": 2,
         "red_cards": 0,
+        "previous_market_value": 1000000,
     },
 }
 
 
 class ManualForecastTests(IsolatedAsyncioTestCase):
-    async def test_manual_snapshot_persists_owned_baseline_forecast(self) -> None:
+    async def test_manual_snapshot_persists_owned_model_forecast(self) -> None:
         expected = {
             **MANUAL_SNAPSHOT,
             "player_id": None,
             "id": FORECAST_ID,
             "forecast_date": "2026-02-28",
-            "predicted_value_eur": 1250000.50,
-            "model_version": "baseline-v1",
+            "predicted_value_eur": round(1250000.50 * 1.1),
+            "model_version": "test-stub-v1",
         }
 
         def supabase(request: httpx.Request) -> httpx.Response:
@@ -67,6 +68,7 @@ class ManualForecastTests(IsolatedAsyncioTestCase):
             ({"snapshot_value_eur": True}, "snapshot_value_eur"),
             ({"snapshot_details": {"age": 0}}, "age"),
             ({"snapshot_details": {"goals": -1}}, "goals"),
+            ({"snapshot_details": {"previous_market_value": -1}}, "previous_market_value"),
             ({"player_id": "4188", "snapshot_value_eur": -1}, "snapshot_value_eur"),
         )
         async with api(auth_only) as client:

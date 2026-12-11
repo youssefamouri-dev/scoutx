@@ -1,5 +1,9 @@
 # ScoutX web integration guide
 
+> **Superseded (2026-12-11):** this guide describes the older Lasso notebook
+> (`training/scoutx1.ipynb`). The shipped model is ExtraTrees — see
+> `docs/model-card.md` and `docs/model-integration-shared-brief.md`.
+
 Use **vanilla TypeScript, HTML, and CSS with Vite** for the browser, **FastAPI** for the Python backend, and **SQLite with SQLModel** for the first version. FastAPI can run your existing scikit-learn model in the same process that handles accounts and collections. Start by reproducing one notebook prediction in a fresh Python process. Then build the web flow around it.
 
 **Read and practice for 10 minutes.** You can stop when you can explain how a player name becomes a dated forecast, where the model lives, and why one user’s collection can only contain their own predictions.

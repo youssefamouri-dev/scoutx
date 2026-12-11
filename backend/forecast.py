@@ -64,6 +64,7 @@ class ManualPlayerDetails(BaseModel):
     assists: NonNegativeInt | None = None
     yellow_cards: NonNegativeInt | None = None
     red_cards: NonNegativeInt | None = None
+    previous_market_value: StartingValueEUR | None = None
 
 
 class ManualForecastRequest(BaseModel):
@@ -96,7 +97,11 @@ class Forecast(BaseModel):
     model_version: str
 
 
-def baseline_forecast(snapshot: PlayerSnapshot | ManualForecastRequest) -> dict[str, object]:
+def build_forecast(
+    snapshot: PlayerSnapshot | ManualForecastRequest,
+    predicted_value_eur: float,
+    model_version: str,
+) -> dict[str, object]:
     snapshot_date = snapshot.snapshot_date
     if isinstance(snapshot, PlayerSnapshot):
         source: ForecastSource = "catalog"
@@ -114,6 +119,6 @@ def baseline_forecast(snapshot: PlayerSnapshot | ManualForecastRequest) -> dict[
         "snapshot_date": snapshot_date.isoformat(),
         "forecast_date": add_calendar_months(snapshot_date, BASELINE_MONTHS).isoformat(),
         "snapshot_value_eur": snapshot.snapshot_value_eur,
-        "predicted_value_eur": snapshot.snapshot_value_eur,
-        "model_version": "baseline-v1",
+        "predicted_value_eur": round(predicted_value_eur),
+        "model_version": model_version,
     }

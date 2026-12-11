@@ -10,3 +10,4 @@ supabase/.temp/
 /backend/data/appearances.csv
 /backend/data/game_lineups.csv
 /backend/data/transfers.csv
+/backend/model/scoutx-model.joblib
